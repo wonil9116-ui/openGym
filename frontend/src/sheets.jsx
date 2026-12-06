@@ -598,11 +598,12 @@ const effortLine = (effort, n, scale) => effort === 'none'
 // the one action where "just try it" is expensive — it's someone's entire training
 // history — so the numbers, the unit conversion and the exercises we couldn't recognise
 // are all on screen before the confirm button.
-function ImportSummary({ parsed: initial, text, close }) {
+function ImportSummary({ parsed: initial, text, close, picks: picked = null }) {
   const st = useStore(s => s.S)
   // What you chose under "Check and choose" (#931, #849): the file is read again with it, so the
   // tiles and lines below show what Import will do. Nothing is written before Import.
-  const [choices, setChoices] = useState(freshChoices)
+  // `picked`: names matched before the sheet opened (the diet AI's import_workouts), as picks.
+  const [choices, setChoices] = useState(() => (picked?.size ? { ...freshChoices(), picks: new Map(picked) } : freshChoices()))
   const parsed = useMemo(() => {
     if (text == null || !choicesChanged(choices)) return initial
     try {
@@ -727,13 +728,13 @@ function ImportChoicesFor({ parsed, plans, bounds, choices, setChoices, st, extr
     onLibrary={cb => { const picker = exercisePicker(ex => { picker.close(); cb(ex) }, { title: t('Pick from the library'), actionIcon: 'check' }) }} />
 }
 
-/** Read a CSV/XML/JSON export, then show what it would do. */
-export function importFromApp(file, onDone) {
+/** Read a CSV/XML/JSON export, then show what it would do. `picks`: names already matched (Map nameKey → { name, id }). */
+export function importFromApp(file, onDone, picks = null) {
   const rd = new FileReader()
   rd.onload = () => {
     let parsed
     // Read with the names you already gave exercises, so a pick made on an earlier import holds.
-    try { parsed = parseImportFile(String(rd.result), choiceOpts(S(), freshChoices())) }
+    try { parsed = parseImportFile(String(rd.result), choiceOpts(S(), picks?.size ? { ...freshChoices(), picks } : freshChoices())) }
     catch (e) { toast(t('Could not read that file')); return }
     if (parsed.error === 'empty') { toast(t('That file is empty')); return }
     // It looks like that app's export but does not read as one: say so rather than guess.
@@ -744,7 +745,7 @@ export function importFromApp(file, onDone) {
       toast(t('Nothing to import from that file')); return
     }
     const text = String(rd.result)
-    ui().openSheet(close => <ImportSummary parsed={parsed} text={text} close={close} />)
+    ui().openSheet(close => <ImportSummary parsed={parsed} text={text} close={close} picks={picks} />)
     onDone && onDone()
   }
   rd.onerror = () => toast(t('Could not read that file'))

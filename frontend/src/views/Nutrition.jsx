@@ -13,10 +13,10 @@ import CardHead from '../components/CardHead.jsx'
 import ChatInput from '../components/ChatInput.jsx'
 import { Button, Segmented, SearchField, NumberField, Switch, TextField, Section, Row } from '../components/ui.jsx'
 import { confirmSheet, importFromApp } from '../sheets.jsx'
-import { parseImportFile } from '../lib/import-apps.js'
-import { choiceOpts } from '../lib/import-choices.js'
-import { freshChoices } from '../components/ImportChoices.jsx'
+import { EXIDX } from '../lib/exercises.js'
+import { exerciseNameFor } from '../lib/i18n.js'
 import * as FL from '../lib/nutri/files.js'
+import * as WI from '../lib/nutri/workout-import.js'
 import { MOBILE, shareExport } from '../lib/mobile.js'
 import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
@@ -267,14 +267,55 @@ function useTabbarRoom(ref) {
   }, [ref])
 }
 
-/** Claude의 import_workouts: 붙인 파일 전체를 Strong 형식으로 바꿔 openGym 가져오기가 읽는지 보고, dry_run이 아니면 그 화면을 연다 */
+const exLabel = id => (EXIDX[id] ? exerciseNameFor(EXIDX[id]) : id)
+const csvFile = (text, name) => new File([text], String(name || '운동 기록').replace(/\.[^.]+$/, '') + '.csv', { type: 'text/csv' })
+
+/**
+ * 운동 기록 파일 넣기. 예전 가져오기가 이름을 못 맞춰 '내 운동'으로 넣은 기록이 있으면 바꿔 넣을지 묻고
+ * (lib/nutri/workout-import.js), 아니면 openGym 가져오기 화면을 연다. 어느 쪽인지 돌려준다.
+ */
+function openWorkoutImport(text, name, picks = null, onDone = null) {
+  const S0 = store().S
+  const parsed = WI.readFile(S0, text, picks)
+  const plan = parsed && WI.earlierImport(S0, parsed.names)
+  if (!plan) { importFromApp(csvFile(text, name), null, picks && picks.size ? picks : null); return 'sheet' }
+  confirmSheet({
+    title: '예전에 넣은 운동 기록을 바꿔 넣을까요?',
+    message: `전에 이 기록을 가져올 때 운동 이름 ${plan.merges.length}개가 목록과 연결되지 않아 '내 운동'으로 들어갔어요. 그 운동으로 된 기록 ${plan.drop.length}회를 빼고, 그 운동은 목록 운동으로 합친 뒤 파일을 바른 이름과 날짜로 다시 넣어요. openGym에서 직접 기록한 운동은 그대로예요.`,
+    confirmText: '바꿔 넣기',
+    onConfirm: () => {
+      let out = null
+      update(st => { out = WI.reimport(st, text, plan, { picks }) })
+      if (!out) { toast('파일을 다시 읽지 못해서 아무것도 바꾸지 않았어요'); return }
+      useUI.getState().toast(`운동 ${out.res.added}회를 바른 이름과 날짜로 다시 넣었어요`, {
+        action: '되돌리기', ms: 15000, onAction: () => { update(st => WI.undoReimport(st, out.undo)); toast('되돌렸어요') },
+      })
+      onDone && onDone(out)
+    },
+  })
+  return 'confirm'
+}
+
+/** Claude의 import_workouts: 앱이 읽는 파일은 그대로, 못 읽는 형식은 columns로 바꿔 읽고, Claude가 맞춘 이름은 picks로 얹는다 */
 function importWorkoutsFrom(fileText, name, x) {
-  const conv = FL.convertWorkoutsCsv(fileText, { columns: x.columns, names: x.names || {}, unit: x.unit === 'lb' ? 'lb' : 'kg' })
-  const parsed = parseImportFile(conv.csv, choiceOpts(store().S, freshChoices()))
-  if (parsed.error) return { ok: false, error: parsed.error === 'unrecognised' ? '바꾼 파일을 openGym이 읽지 못했어요' : String(parsed.error) }
-  const res = { ok: true, rows: conv.rows, skipped_rows: conv.bad, names_mapped: conv.mapped, sessions: (parsed.workouts || []).length, sets: parsed.sets, from: parsed.from, to: parsed.to,
-    unmatched: (parsed.unmatchedNames || []).slice(0, 60), note: 'unmatched는 openGym 목록에 없어 사용자 운동으로 들어가는 이름 (가져오기 화면에서 목록 운동으로 고를 수도 있음)' }
-  if (!x.dry_run) { importFromApp(new File([conv.csv], String(name).replace(/\.[^.]+$/, '') + '-openGym.csv', { type: 'text/csv' })); res.opened = '가져오기 화면을 열었음: 사용자가 확인하고 가져오기를 눌러야 들어감' }
+  const S0 = store().S
+  const picks = WI.picksFrom(x.names)
+  let text = fileText, conv = null
+  let parsed = x.columns ? null : WI.readFile(S0, fileText, picks)
+  if (!parsed || !(parsed.workouts || []).length) {
+    if (!x.columns) return { ok: false, error: '앱이 이 파일을 바로 읽지 못해요. 파일의 열 이름(columns: date, exercise는 꼭)을 주세요' }
+    conv = FL.convertWorkoutsCsv(fileText, { columns: x.columns, names: {}, unit: x.unit === 'lb' ? 'lb' : 'kg' })
+    text = conv.csv
+    parsed = WI.readFile(S0, text, picks)
+    if (!parsed || !(parsed.workouts || []).length) return { ok: false, error: '바꾼 파일에서 운동 기록을 읽지 못했어요', rows: conv.rows, skipped_rows: conv.bad }
+  }
+  const res = { ok: true, ...(conv ? { rows: conv.rows, skipped_rows: conv.bad } : {}), picks_used: picks.size, ...WI.importReport(S0, parsed, exLabel) }
+  if (!x.dry_run) {
+    const how = openWorkoutImport(text, name, picks)
+    res.opened = how === 'confirm'
+      ? '예전 기록 바꿔 넣기 확인 창을 열었음: 사용자가 바꿔 넣기를 눌러야 들어감'
+      : '가져오기 화면을 열었음: 사용자가 확인하고 가져오기를 눌러야 들어감'
+  }
   return res
 }
 
@@ -302,12 +343,12 @@ async function readAttachment(file) {
   if (file.size > FL.MAX_TEXT) throw new Error('파일이 너무 커요 (3MB까지)')
   const text = await FL.readText(file)
   if (/^\s*\{/.test(text)) { try { const o = JSON.parse(text); if (o && o.kind === NS.EXPORT_KIND) return { kind: 'nutri', file, name: file.name, data: o, info: `식단 기록 파일 · 식단 ${(o.days || []).length}일 · 인바디 ${(o.inbody || []).length}회` } } catch { /* 그냥 글 파일 */ } }
-  let parsed = null
-  try { parsed = parseImportFile(text, choiceOpts(store().S, freshChoices())) } catch { parsed = null }
-  if (parsed && !parsed.error && ((parsed.workouts && parsed.workouts.length) || (parsed.bodyweight && parsed.bodyweight.length))) {
+  const parsed = WI.readFile(store().S, text)
+  if (parsed && ((parsed.workouts && parsed.workouts.length) || (parsed.bodyweight && parsed.bodyweight.length))) {
     const n = parsed.kind === 'bodyweight' ? `체중 ${parsed.bodyweight.length}개` : `운동 ${parsed.workouts.length}회`
     const lines = text.split(/\r?\n/).filter(l => l.trim()).length
-    return { kind: 'gym', file, name: file.name, text, lines, info: `${parsed.source || '운동 기록'} · ${n}${parsed.from ? ` · ${md(parsed.from)}~${md(parsed.to)}` : ''}` }
+    return { kind: 'gym', file, name: file.name, text, lines, names: (parsed.names || []).length, unmatched: parsed.unmatchedNames || [],
+      info: `${parsed.source || '운동 기록'} · ${n}${parsed.from ? ` · ${md(parsed.from)}~${md(parsed.to)}` : ''}` }
   }
   const lines = text.split(/\r?\n/).filter(l => l.trim()).length
   return { kind: 'text', file, name: file.name, text, lines, digest: FL.digestText(file.name, text), info: `${lines.toLocaleString('ko-KR')}줄 · Claude가 읽어요` }
@@ -354,8 +395,14 @@ function Chat({ S, date, setDate }) {
       post([userMsg])
       setAtt(null); setText('')
       if (a.kind === 'gym') {
-        importFromApp(a.file)
-        post([{ r: 'a', t: `**${a.info}** 파일이에요. openGym 가져오기 화면을 열었어요.\n- 운동 이름이 openGym 목록과 다르면 그 화면의 '확인하고 고르기'에서 맞출 수 있어요.\n- '가져오기'를 눌러야 운동 기록에 들어가요.`, ts: Date.now(), cards: [] }])
+        const how = openWorkoutImport(a.text, a.name, null, out => post([{ r: 'a', ts: Date.now(), cards: [],
+          t: `바꿔 넣었어요: 운동 ${out.res.added}회. 이름이 맞지 않던 운동 ${(out.undo.undos || []).length}개는 목록 운동으로 합쳤고, 그 이름은 목록 운동의 다른 이름으로 남아요.` }]))
+        const names = a.names ? (a.unmatched.length
+          ? `운동 이름 ${a.names}개 중 ${a.names - a.unmatched.length}개는 목록 운동에 연결됐어요. 나머지 ${a.unmatched.length}개(${a.unmatched.slice(0, 4).join(', ')}${a.unmatched.length > 4 ? ' 등' : ''})는 '확인하고 고르기'에서 목록 운동을 고를 수 있어요. 그대로 두면 내 운동으로 들어가요.`
+          : `운동 이름 ${a.names}개가 모두 목록 운동에 연결됐어요.`) : ''
+        post([{ r: 'a', ts: Date.now(), cards: [], t: how === 'confirm'
+          ? `**${a.info}** 파일이에요. 전에 이 기록을 넣을 때 이름이 맞지 않아 '내 운동'으로 들어간 것이 있어요. 바른 이름과 날짜로 바꿔 넣을지 확인 창에서 골라 주세요.`
+          : `**${a.info}** 파일이에요. openGym 가져오기 화면을 열었어요.${names ? '\n- ' + names : ''}\n- '가져오기'를 눌러야 운동 기록에 들어가요.` }])
       } else {
         confirmSheet({ title: '식단 기록 파일을 가져올까요?', message: `${a.info}. 같은 날짜는 파일 쪽으로 바뀌어요.`, confirmText: '가져오기', onConfirm: () => {
           let n = null; update(st => { n = NS.importNutri(st, a.data) })

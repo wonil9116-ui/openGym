@@ -47,6 +47,14 @@ export function digestText(name, text, { headLines = 40, maxDistinct = 120, maxC
 export function normDate(v) {
   const s = String(v ?? '').trim()
   if (!s) return null
+  const p2 = n => String(n).padStart(2, '0')
+  // UTC로 적은 시각(…Z, …T…+00:00)은 이 기기의 시계로 읽는다: 그대로 읽으면 UTC 23:40 운동이 한국에서 하루 앞 날짜가 된다.
+  // 다른 시간대가 붙은 시각은 기록한 곳의 시계라서 적힌 그대로 읽는다 (openGym 가져오기 parseWhen과 같게)
+  const z = s.match(/^(\d{4}-\d{2}-\d{2})([T ])(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?\s*(Z|[+-]00:?00)$/i)
+  if (z && (z[7].toUpperCase() === 'Z' || z[2] === 'T')) {
+    const at = new Date(`${z[1]}T${z[3].padStart(2, '0')}:${z[4]}:${z[5] || '00'}${z[6] || ''}Z`)
+    if (!isNaN(at)) return `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())} ${p2(at.getHours())}:${p2(at.getMinutes())}:00`
+  }
   let y, m, d
   let t = s.match(/^(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/)
   if (t) [, y, m, d] = t
@@ -54,7 +62,6 @@ export function normDate(v) {
   else return null
   y = +y; m = +m; d = +d
   if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y > 1990 && y < 2100)) return null
-  const p2 = n => String(n).padStart(2, '0')
   let out = `${y}-${p2(m)}-${p2(d)}`
   const tm = s.slice(t[0].length).match(/(오전|오후|AM|PM|am|pm)?\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM|am|pm)?/)
   if (tm) {

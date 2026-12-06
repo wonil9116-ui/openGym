@@ -35,8 +35,9 @@ describe('convertWorkoutsCsv', () => {
     expect(parsed.workouts).toHaveLength(2)
     expect(parsed.from).toBe('2026-11-28')
     expect(parsed.to).toBe('2026-11-30')
-    expect(parsed.unmatchedNames).toContain('바벨로우')
-    expect(parsed.unmatchedNames).not.toContain('barbell bench press')
+    // A Korean name left as it is finds its lift too (lib/nutri/ko-exercises.js).
+    expect(parsed.unmatchedNames).toEqual([])
+    expect(parsed.workouts[0].entries.map(e => e.id)).toEqual(['0025', '0027'])
   })
 
   it('numbers the sets itself when the file has no set column, and converts pounds', () => {

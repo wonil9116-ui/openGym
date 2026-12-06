@@ -38,6 +38,7 @@ import { NOTE_MAX } from './history.js'
 import { pickFor, inRange } from './import-choices.js'
 import { SET_TAGS } from './set-tags.js'
 import { SET_NOTE_MAX } from './set-notes.js'
+import { isKorean, koreanExercise, koToEnglish } from './nutri/ko-exercises.js'
 const SET_TAG_IDS = new Set(SET_TAGS.map(x => x.id))
 
 /* ----------------------------------------------------------------- CSV ---- */
@@ -363,6 +364,7 @@ const aliasIndex = () => {
  * see and fix.
  */
 export function matchExercise(name) {
+  if (isKorean(name)) return koreanMatch(name)
   const idx = buildIndex()
   const w = wordsOf(name)
   if (!w.length) return null
@@ -400,6 +402,7 @@ export function matchExercise(name) {
  * step answered: 'alias', 'exact', 'near', or 'none' (nothing close; the candidates only share a word).
  */
 export function exerciseCandidates(name, limit = 5) {
+  if (isKorean(name)) return koreanCandidates(name, limit)
   const idx = buildIndex()
   const w = wordsOf(name)
   if (!w.length) return { id: null, candidates: [] }
@@ -427,6 +430,31 @@ export function exerciseCandidates(name, limit = 5) {
     .sort((a, b) => b.hits - a.hits || a.n - b.n)
   // `kind: 'none'`: these only share a word with the name, and are offered as such.
   return { id: null, candidates: uniq(shared.map(c => c.id)).slice(0, limit), kind: 'none' }
+}
+
+// A name in Korean has no a-z word for the steps above (lib/nutri/ko-exercises.js): a name we know,
+// else the same name word by word in English, matched the usual way. A word we cannot put in
+// English leaves the name unmatched: half a name would find the wrong lift.
+function koreanMatch(name) {
+  const known = koreanExercise(name)
+  if (known && EXIDX[known]) return canonicalExId(known)
+  for (const en of koToEnglish(name)) {
+    const id = matchExercise(en)
+    if (id) return id
+  }
+  return null
+}
+function koreanCandidates(name, limit) {
+  const known = koreanExercise(name)
+  if (known && EXIDX[known]) return { id: canonicalExId(known), candidates: [], kind: 'alias' }
+  const seen = []
+  let kind = 'none'
+  for (const en of koToEnglish(name)) {
+    const r = exerciseCandidates(en, limit)
+    if (r.id) return r
+    if (r.kind !== 'none' && kind === 'none' && r.candidates.length) { kind = r.kind; seen.unshift(...r.candidates) } else seen.push(...r.candidates)
+  }
+  return { id: null, candidates: [...new Set(seen)].slice(0, limit), kind }
 }
 
 /**
@@ -542,6 +570,16 @@ const monthOf = w => {
 /** "2020-12-30 18:51:52" · "2024-03-07" · "2024/03/07" · "2024.03.07" · "22 Dec 2025, 08:00" · "21 août 2024, 18:00" · "07/03/2024" -> { d, t } */
 export function parseWhen(s) {
   const v = String(s || '').trim()
+  // A stamp written in UTC ("…T23:40:00.000Z", "…T23:40:00+00:00", what a program writes when it
+  // saves a moment) is not the clock where it was lifted: it is read on this device's clock, as
+  // the app importers read theirs (import-apps.js localStamp). Read as written, a 23:40 UTC
+  // session in Seoul landed on the day before. Any other offset, and Apple Health's spaced
+  // "08:00:00 +0000", is the clock where it was recorded, and is read as written, as before.
+  const z = v.match(/^(\d{4}-\d{2}-\d{2})([T ])(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?\s*(Z|[+-]00:?00)$/i)
+  if (z && (z[7].toUpperCase() === 'Z' || z[2] === 'T')) {
+    const at = new Date(`${z[1]}T${z[3].padStart(2, '0')}:${z[4]}:${z[5] || '00'}${z[6] || ''}Z`)
+    if (!isNaN(at)) return calendarDay(at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes(), at.getSeconds())
+  }
   let m = v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?/)
   if (m) return calendarDay(m[1], m[2], m[3], m[4], m[5], m[6], m[7])
   // \p{L} rather than [A-Za-z]: the month word carries an accent in most languages.

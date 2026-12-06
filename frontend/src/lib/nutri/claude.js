@@ -107,7 +107,9 @@ function stableRules(S) {
 
 [첨부 파일]
 - 사진·PDF·텍스트 파일이 문서로 올 수 있어. 인바디 결과지(사진·PDF)는 숫자를 읽어 body action "inbody"로, 영양성분 라벨은 food action "check"로.
-- 운동 기록 파일(CSV 등)은 import_workouts로 넣어: 파일의 열 이름(columns: date, exercise는 꼭, weight·reps·set 등은 있으면)과 운동 이름을 openGym 운동 목록의 영어 이름으로 바꾼 표(names)를 줘. 먼저 dry_run true로 읽히는지와 목록에 없는 이름(unmatched)을 보고, 고칠 수 있는 이름은 고친 뒤 dry_run 없이 다시 불러. 그러면 앱이 openGym 가져오기 화면을 여는데, 사용자가 그 화면에서 확인하고 '가져오기'를 눌러야 실제로 들어간다고 알려줘.
+- 운동 기록 파일(CSV 등)은 import_workouts로 넣어. 먼저 dry_run true로 불러: 앱이 읽는 형식(Strong, Hevy, 한국 운동 앱 내보내기 등)은 columns 없이 읽혀. 못 읽는다고 하면 파일의 열 이름(columns: date, exercise는 꼭, weight·reps·set 등은 있으면)을 줘. 한글 운동 이름과 UTC 시간은 앱이 맞춰.
+- 결과의 names는 이름마다 무엇이 되는지, unmatched는 목록에 없는 이름과 후보(id 이름)야. 맞출 수 있는 이름은 names 표에 {"파일의 이름": "후보의 id"}로 줘(근거 없이 고르지 말고 후보 중에서, 애매하면 사용자에게 물어봐). 그다음 dry_run 없이 다시 부르면 앱이 가져오기 화면을 여는데, 사용자가 확인하고 '가져오기'를 눌러야 들어간다고 알려줘.
+- earlier_import가 있으면 예전에 이름을 못 맞춰 '내 운동'으로 들어간 기록이 있다는 뜻이야. 그때는 확인 창이 열려서, 사용자가 '바꿔 넣기'를 누르면 그 기록을 바른 이름과 날짜로 바꿔 넣고(되돌리기 가능) openGym에서 직접 기록한 운동은 그대로 둔다고 알려줘.
 
 [운동]
 - 운동은 openGym 운동 화면에서 기록하는 게 기본이고, 그날 기록은 아래 [이날 운동]과 history 도구로 읽어.
@@ -187,12 +189,12 @@ export const TOOL_DEFS = [
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['set', 'add_rule', 'remove_rule', 'defaults'] },
       path: { type: 'string', enum: RULE_PATHS }, value: { type: 'number' }, text: { type: 'string' }, index: { type: 'number' },
       items: { type: 'array', items: { type: 'object', properties: { food_id: { type: 'string' }, qty: { type: 'number' } }, required: ['food_id', 'qty'] } } }, required: ['action'] } },
-  { name: 'import_workouts', description: '첨부한 운동 기록 파일을 openGym 운동 기록으로 가져오기. 열 이름과 운동 이름 표를 주면 앱이 파일의 모든 줄을 바꿔 openGym 가져오기 화면을 연다(사용자가 확인해야 들어감). 결과로 읽힌 운동 횟수·세트, 날짜 범위, 목록에 없는 이름(unmatched)과 그 후보.',
+  { name: 'import_workouts', description: '첨부한 운동 기록 파일을 openGym 운동 기록으로 가져오기. 앱이 읽는 형식은 그대로 읽고, 못 읽는 형식은 columns로 열을 알려 주면 바꿔 읽는다. 결과: 운동 횟수·세트·날짜 범위, 이름마다 무엇이 되는지(names), 목록에 없는 이름과 후보(unmatched), 예전 가져오기가 이름을 못 맞춰 남긴 기록(earlier_import). dry_run이 아니면 가져오기 화면(예전 기록이 있으면 바꿔 넣기 확인 창)을 연다: 사용자가 확인해야 들어간다.',
     input_schema: { type: 'object', properties: {
-      columns: { type: 'object', description: '파일의 열 이름(첫 줄 그대로)', properties: { date: { type: 'string' }, exercise: { type: 'string' }, weight: { type: 'string' }, reps: { type: 'string' }, set: { type: 'string', description: '세트 번호 열' }, workout: { type: 'string', description: '세션 이름 열' }, seconds: { type: 'string' }, distance: { type: 'string' }, rpe: { type: 'string' }, notes: { type: 'string' } }, required: ['date', 'exercise'] },
-      names: { type: 'object', description: '파일의 운동 이름 → openGym 운동 목록의 영어 이름 (예: {"벤치프레스": "barbell bench press"})', additionalProperties: { type: 'string' } },
+      columns: { type: 'object', description: '앱이 못 읽는 형식일 때만: 파일의 열 이름(첫 줄 그대로)', properties: { date: { type: 'string' }, exercise: { type: 'string' }, weight: { type: 'string' }, reps: { type: 'string' }, set: { type: 'string', description: '세트 번호 열' }, workout: { type: 'string', description: '세션 이름 열' }, seconds: { type: 'string' }, distance: { type: 'string' }, rpe: { type: 'string' }, notes: { type: 'string' } }, required: ['date', 'exercise'] },
+      names: { type: 'object', description: '파일의 운동 이름 → openGym 목록 운동의 id(unmatched 후보의 id, 예: {"인클라인 덤벨 프레스": "0314"}). 영어 이름도 받지만 id가 정확하다', additionalProperties: { type: 'string' } },
       unit: { type: 'string', enum: ['kg', 'lb'] },
-      dry_run: { type: 'boolean', description: 'true면 화면을 열지 않고 읽힌 결과만' } }, required: ['columns'] } },
+      dry_run: { type: 'boolean', description: 'true면 화면을 열지 않고 읽힌 결과만' } } } },
   { name: 'history', description: '지난 기록 읽기. kind: days(식단 요약) · weights(체중과 추세) · inbody(인바디 목록) · workouts(openGym 운동 요약). from/to(YYYY-MM-DD)로 범위.',
     input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['days', 'weights', 'inbody', 'workouts'] }, from: { type: 'string' }, to: { type: 'string' } }, required: ['kind'] } },
   { name: 'note', description: '사용자가 남겨 달라는 메모(증상, 할 일 등)를 메모 목록에 저장.',

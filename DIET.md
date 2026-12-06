@@ -13,8 +13,11 @@ openGym v1.4.6에 **식단 탭**을 더한 개인 빌드예요. 원래 openGym �
   - 기준: 계산값(고칠 수 없음, 계산식 표시), 직접 정하는 값(눌러서 고침), 추가 지침, 매일 기본 포함, Claude 설정과 사용량, 기록 파일 가져오기·내보내기
 - **AI 탭** (반짝이 아이콘): Claude 대화창. 말·사진으로 기록하고 묻기, 날짜별 대화
   - + 버튼으로 사진이나 파일(CSV·텍스트·JSON·PDF)을 붙일 수 있어요.
-  - 다른 앱의 운동 기록 CSV(Strong, Hevy, FitNotes 등)는 openGym 가져오기 화면이 바로 열려요. Claude를 쓰지 않아요.
-  - openGym이 모르는 형식(한글 엑셀 등)은 Claude가 열 이름과 운동 이름을 맞춰 바꾼 뒤 같은 가져오기 화면을 열어요.
+  - 다른 앱의 운동 기록 CSV(Strong, Hevy, FitNotes, 한국 운동 앱 등)는 openGym 가져오기 화면이 바로 열려요. Claude를 쓰지 않아요.
+  - 한글 운동 이름도 openGym 운동 목록에 연결돼요. 실제 내보내기에서 하나씩 확인한 이름은 정해 둔 운동으로, 나머지는 영어로 옮겨 openGym의 이름 맞추기로 찾아요. 모르는 낱말이 있는 이름은 억지로 맞추지 않고 '확인하고 고르기'에 남겨요.
+  - UTC로 적힌 시간(…Z)은 폰의 시간대로 바꿔 읽어요. 그대로 읽으면 한국 아침 운동이 하루 앞 날짜로 들어가요.
+  - 예전에 이름을 못 맞춰 '내 운동'으로 들어간 기록이 있으면, 같은 파일을 다시 붙일 때 바른 이름과 날짜로 바꿔 넣을지 물어요. 그 운동은 목록 운동으로 합쳐지고(이름은 다른 이름으로 남음), 알림의 되돌리기로 원래대로 돌릴 수 있어요.
+  - openGym이 모르는 형식(한글 엑셀 등)은 Claude가 열 이름을 맞춰 바꾼 뒤 같은 가져오기 화면을 열어요. 목록에 없는 이름은 Claude가 후보 중에서 골라 주고, 가져오기 화면에서 확인할 수 있어요.
 - 입력하는 곳마다 고칠 수 있는 칸(채워진 상자)과 자동 계산 값(점선 안, 고칠 수 없음)이 나뉘어 있어요.
 - 운동일 여부는 그날 openGym 운동 기록이나 계획된 루틴으로 자동으로 정해져요.
 - 체중은 openGym 체중 기록과 같은 기록이에요.
@@ -38,4 +41,6 @@ openGym v1.4.6에 **식단 탭**을 더한 개인 빌드예요. 원래 openGym �
 - `frontend/src/lib/nutri/calc.js`: 판정 규칙 (테스트: `calc.test.js`)
 - `frontend/src/lib/nutri/state.js`: 기록 다루기, 운동일, 체중, 인바디, 가져오기·내보내기 (테스트: `state.test.js`)
 - `frontend/src/lib/nutri/claude.js`: Messages API, 도구, 사용량
+- `frontend/src/lib/nutri/ko-exercises.js`: 한글 운동 이름 → openGym 운동 목록 (테스트: `ko-exercises.test.js`)
+- `frontend/src/lib/nutri/workout-import.js`: 예전 가져오기 바꿔 넣기, Claude의 운동 기록 가져오기 요약 (테스트: `workout-import.test.js`)
 - `frontend/src/views/Nutrition.jsx`, `frontend/src/components/NutriCards.jsx`: 화면
