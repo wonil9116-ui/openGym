@@ -1,0 +1,801 @@
+// 식단 탭: 오늘(영양 라벨·7칸 표·Claude 대화) · 기록 · 몸(체중 추세·인바디·목표) · 식품 · 기준.
+// 계산은 lib/nutri/calc.js, 데이터는 lib/nutri/state.js(S.nutri + openGym 운동·체중), Claude는 lib/nutri/claude.js.
+// 모양은 openGym 것을 그대로 쓴다: 카드 머리는 홈 카드의 CardHead, 목록은 설정 화면의 Section·Row,
+// 입력 칸은 신체 치수 기록 시트, 대화는 AI 코치 화면의 말풍선·입력창.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useStore } from '../store/useStore.js'
+import { useUI } from '../store/useUI.js'
+import Icon from '../components/Icon.jsx'
+import LineChart from '../components/LineChart.jsx'
+import DateField from '../components/DateField.jsx'
+import CardHead from '../components/CardHead.jsx'
+import ChatInput from '../components/ChatInput.jsx'
+import { Button, Segmented, SearchField, NumberField, Switch, TextField, Section, Row } from '../components/ui.jsx'
+import { confirmSheet } from '../sheets.jsx'
+import { MOBILE, shareExport } from '../lib/mobile.js'
+import { todayISO } from '../lib/format.js'
+import * as C from '../lib/nutri/calc.js'
+import * as NS from '../lib/nutri/state.js'
+import * as AI from '../lib/nutri/claude.js'
+import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
+import './Nutrition.css'
+
+const store = () => useStore.getState()
+const update = fn => store().update(fn)
+const toast = m => useUI.getState().toast(m)
+const openSheet = render => useUI.getState().openSheet(render)
+
+// 탭과 날짜는 이 화면을 떠났다 와도 잠깐(6시간) 기억한다
+const memo = { tab: 'today', date: null, at: 0 }
+const TABS = [{ value: 'today', label: '오늘' }, { value: 'days', label: '기록' }, { value: 'body', label: '몸' }, { value: 'foods', label: '식품' }, { value: 'rules', label: '기준' }]
+const CATS = [{ v: 'all', l: '전체' }, { v: 'base', l: '베이스' }, { v: 'menu', l: '메뉴' }, { v: 'soup', l: '블럭국' }, { v: 'snack', l: '간식' }, { v: 'gift', l: '선물' }, { v: 'off', l: '안 씀' }]
+
+function editDay(date, input) {
+  try {
+    const { day } = NS.applyDayEdit(store().S, input, date)
+    update(s => NS.putDay(s, day))
+    return true
+  } catch (e) { toast(e.message); return false }
+}
+
+/* 신체 치수 시트와 같은 입력 칸 */
+function NumIn({ label, unit, value, onChange, wide, decimal = true }) {
+  return <label className="measure-field" style={wide ? { gridColumn: '1 / -1' } : undefined}>
+    <span>{label}</span>
+    <span className="measure-input"><NumberField nullable decimal={decimal} value={value ?? null} onChange={onChange} />{unit ? <i>{unit}</i> : null}</span>
+  </label>
+}
+function TextIn({ label, value, onChange, wide, placeholder, type }) {
+  return <label className="measure-field" style={wide ? { gridColumn: '1 / -1' } : undefined}>
+    <span>{label}</span>
+    <TextField className="nt-text" type={type} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+  </label>
+}
+function SheetEnd({ onSave, saveLabel = '저장', disabled, close }) {
+  return <>
+    <div style={{ height: 14 }} />
+    <Button variant="primary" onClick={onSave} disabled={disabled}>{saveLabel}</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>취소</Button>
+  </>
+}
+
+export default function Nutrition() {
+  const S = useStore(s => s.S)
+  const [tab, setTab0] = useState(memo.tab)
+  const [date, setDate0] = useState(() => memo.date && Date.now() - memo.at < 6 * 3600e3 ? memo.date : todayISO())
+  const setTab = v => { memo.tab = v; setTab0(v) }
+  const setDate = d => { memo.date = d; memo.at = Date.now(); setDate0(d) }
+  if (!NS.hasNutri(S)) return <Setup />
+  return <div className="narrow nt">
+    <div className="hdr"><div><h1>식단</h1><div className="sub">식단 · 인바디 · Claude</div></div></div>
+    <Segmented className="nt-tabs" value={tab} onChange={setTab} options={TABS} />
+    {tab === 'today' && <Today S={S} date={date} setDate={setDate} />}
+    {tab === 'days' && <Days S={S} go={d => { setDate(d); setTab('today') }} />}
+    {tab === 'body' && <Body S={S} />}
+    {tab === 'foods' && <Foods S={S} />}
+    {tab === 'rules' && <Rules S={S} />}
+  </div>
+}
+
+/* ================= 처음 ================= */
+
+function Setup() {
+  const pick = useImport()
+  return <div className="narrow nt">
+    <div className="hdr"><div><h1>식단</h1><div className="sub">처음 한 번만 준비해요</div></div></div>
+    <div className="card">
+      <CardHead icon="download" tint="var(--green)" eyebrow="처음 한 번" title="기록 파일 가져오기" sub="Claude 채팅에서 받은 .json 파일" />
+      <p className="small" style={{ margin: '12px 0 6px' }}>가져오면 식품 목록, 판정 기준, 인바디, 체중, 지난 식단이 한 번에 들어와요.</p>
+      <p className="small muted" style={{ margin: '0 0 14px' }}>이 폰 안의 openGym 기록에만 저장돼요. 체중은 openGym 체중 기록에도 같이 들어가요.</p>
+      {pick.input}
+      <Button variant="primary" icon="download" onClick={pick.open}>파일 고르기</Button>
+    </div>
+  </div>
+}
+
+/** 기록 파일 고르기: { input: 숨은 input, open() } */
+function useImport() {
+  const ref = useRef(null)
+  const onChange = async e => {
+    const f = e.target.files && e.target.files[0]
+    e.target.value = ''
+    if (!f) return
+    try {
+      const data = JSON.parse(await f.text())
+      let n = null
+      update(s => { n = NS.importNutri(s, data) })
+      toast(`가져왔어요: 식품 ${n.foods} · 식단 ${n.days}일 · 인바디 ${n.inbody} · 체중 ${n.weights}`)
+    } catch (err) { toast('가져오지 못했어요: ' + (err && err.message || err)) }
+  }
+  return { input: <input ref={ref} type="file" accept="application/json,.json" hidden onChange={onChange} />, open: () => ref.current && ref.current.click() }
+}
+
+/* ================= 오늘 ================= */
+
+function Today({ S, date, setDate }) {
+  const today = todayISO()
+  const s = NS.summarizeDay(S, date, today)
+  const D = NS.derivedOf(S), St = NS.nutriOf(S).settings
+  const ws = NS.dayWorkouts(S, date)
+  const saved = NS.nutriOf(S).days[date]
+  const chosen = saved && (saved.type === 'workout' || saved.type === 'rest') ? saved.type : 'auto'
+  return <>
+    <div className="nt-date">
+      <button className="iconbtn" onClick={() => setDate(C.addDays(date, -1))} aria-label="전날"><Icon name="chevronLeft" /></button>
+      <div className="mid"><b>{dateKo(date)}</b>
+        <div className="sub">{date === today ? '오늘' : <button onClick={() => setDate(today)}>오늘로 돌아가기</button>}</div></div>
+      <button className="iconbtn" onClick={() => setDate(C.addDays(date, 1))} aria-label="다음날"><Icon name="chevronRight" /></button>
+    </div>
+    <Segmented className="nt-type" value={chosen} onChange={v => editDay(date, { day_type: v })}
+      options={[{ value: 'auto', label: '자동' }, { value: 'workout', label: '운동일' }, { value: 'rest', label: '쉬는 날' }]} />
+    <div className="nt-type-hint">{chosen === 'auto'
+      ? `${NS.TYPE_KO[s.type]}로 계산 · ${NS.HOW_KO[s.info.how].replace('자동 · ', '')}${s.info.routines && s.info.routines.length ? ' (' + s.info.routines.join(', ') + ')' : ''}`
+      : `${NS.TYPE_KO[s.type]}로 직접 정함`}</div>
+    <LabelCard s={s} D={D} St={St} date={date} workouts={ws} />
+    <div className="card">
+      <CardHead icon="list" tint="var(--teal)" eyebrow="먹은 것" title={`${s.items.length}개 · ${f0(s.tot.k)}kcal`} sub="줄을 누르면 양·끼니를 고치거나 뺄 수 있어요" />
+      <div style={{ height: 6 }} />
+      <ItemsTable items={s.items} s={s} onTap={it => openSheet(close => <ItemSheet it={it} date={date} close={close} />)} />
+      <AddFood S={S} date={date} />
+    </div>
+    <Chat S={S} date={date} />
+  </>
+}
+
+const guessMeal = date => {
+  if (date !== todayISO()) return '점심'
+  const h = new Date().getHours()
+  return h < 10 ? '아침' : h < 15 ? '점심' : h < 21 ? '저녁' : '야식'
+}
+
+function MealChips({ value, onChange }) {
+  return <div className="chips fit nt-meals">{NS.MEALS.map(m => <button key={m} type="button" className={'chip' + (m === value ? ' on' : '')} onClick={() => onChange(m)}>{m}</button>)}</div>
+}
+
+function scaled(it, qty) {
+  const m = qty / (it.qty || 1)
+  return `단백질 ${it.p == null ? '?' : fx(it.p * m)}g · ${it.k == null ? '?' : f0(it.k * m)}kcal · 나트륨 ${it.na == null ? '?' : f0(it.na * m)}mg`
+}
+
+function ItemSheet({ it, date, close }) {
+  const [qty, setQty] = useState(it.qty)
+  const [meal, setMeal] = useState(it.meal)
+  return <>
+    <h3>{it.name}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · {scaled(it, qty || 0)}</div>
+    <div className="measure-form"><NumIn wide label="양" unit={it.unit || '개'} value={qty} onChange={setQty} /></div>
+    <MealChips value={meal} onChange={setMeal} />
+    <Button variant="primary" disabled={!(qty > 0)} onClick={() => { if (editDay(date, { change: [{ item_id: it.id, qty, meal }] })) close() }}>저장</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="danger" onClick={() => { if (editDay(date, { remove: [it.id] })) close() }}>이 줄 빼기</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>취소</Button>
+  </>
+}
+
+function searchFoods(N, q) {
+  const s = q.trim().toLowerCase(); if (!s) return []
+  const fm = C.foodMap(N.foods), out = []
+  for (const a of (N.settings && N.settings.aliases) || []) {
+    const f = fm[a.food]
+    if (f && !f.off && a.w.toLowerCase().includes(s)) out.push({ key: 'a' + a.w, food: f, qty: a.qty, label: a.w, sub: `${f.short || f.name} ${a.qty ?? f.dq ?? f.per}${f.unit}` })
+  }
+  for (const f of N.foods) {
+    if (f.off || !(f.name + ' ' + (f.short || '')).toLowerCase().includes(s)) continue
+    const q0 = f.dq ?? f.per
+    out.push({ key: 'f' + f.id, food: f, qty: null, label: f.short || f.name, sub: `${q0}${f.unit} · 단백질 ${f.p == null ? '?' : fx(f.p * q0 / f.per)}g` })
+  }
+  return out.slice(0, 10)
+}
+
+function AddFood({ S, date }) {
+  const [q, setQ] = useState('')
+  const N = NS.nutriOf(S)
+  const hits = useMemo(() => searchFoods(N, q), [N, q])
+  return <div style={{ marginTop: 12 }}>
+    <SearchField value={q} onChange={e => setQ(e.target.value)} onClear={() => setQ('')} placeholder="음식 추가: 이름이나 별칭" aria-label="음식 찾기" />
+    {q.trim() && <div className="sect-b nt-hits">
+      {hits.map(h => <Row key={h.key} title={h.label} subtitle={h.sub} accessory="chevron" onClick={() => { setQ(''); openSheet(close => <AddSheet hit={h} date={date} close={close} />) }} />)}
+      {!hits.length && <div className="chat-empty">목록에 없어요. 아래 대화창에 말하면 Claude가 값을 묻거나 찾아서 넣어요.</div>}
+    </div>}
+  </div>
+}
+
+function AddSheet({ hit, date, close }) {
+  const f = hit.food
+  const [qty, setQty] = useState(hit.qty ?? f.dq ?? f.per)
+  const [meal, setMeal] = useState(guessMeal(date))
+  const it = C.makeItem(f, qty || 0, meal, 'x')
+  return <>
+    <h3>{f.short || f.name}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · 단백질 {fx(it.p)}g · {f0(it.k)}kcal · 나트륨 {it.na == null ? '?' : f0(it.na)}mg · {f.gift ? '선물' : it.cost == null ? '가격 ?' : f0(it.cost) + '원'}</div>
+    <div className="measure-form"><NumIn wide label={f.per !== 1 ? `양 (영양값은 ${f.per}${f.unit} 기준)` : '양'} unit={f.unit} value={qty} onChange={setQty} /></div>
+    <MealChips value={meal} onChange={setMeal} />
+    <Button variant="primary" disabled={!(qty > 0)} onClick={() => { if (editDay(date, { add: [{ food_id: f.id, qty, meal }] })) close() }}>추가</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>취소</Button>
+  </>
+}
+
+/* ================= 대화 (AI 코치 화면과 같은 말풍선·입력창) ================= */
+
+const timeKo = ts => ts ? new Date(ts).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
+const QUICK = [['sparkles', '오늘 정리', '오늘 기록 정리해 줘'], ['chartLine', '최근 7일', '최근 7일 판정 어때?'], ['scale', '체중 추세', '체중 추세 점검해 줘']]
+
+function Chat({ S, date }) {
+  const msgs = AI.chatOf(S, date)
+  const [text, setText] = useState('')
+  const [img, setImg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [work, setWork] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [key, setKey] = useState(undefined)
+  const ctl = useRef(null), photo = useRef(null), endRef = useRef(null)
+  useEffect(() => { let on = true; AI.loadKey().then(k => { if (on) setKey(k) }); return () => { on = false } }, [])
+  useEffect(() => () => { if (img) URL.revokeObjectURL(img.url) }, [img])
+  const pickImg = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setImg({ file: f, url: URL.createObjectURL(f) }) }
+
+  const send = async (preset) => {
+    if (busy) return
+    const t = (typeof preset === 'string' ? preset : text).trim()
+    if (!t && !img) return
+    if (!key) { toast(AI.ERR_KO.no_key); return }
+    const prior = AI.chatOf(store().S, date)
+    const history = AI.historyFor(prior)
+    update(s => AI.putChat(s, date, [...prior, { r: 'u', t: t || '(사진)', ts: Date.now(), ...(img ? { img: true } : {}) }]))
+    const file = img && img.file
+    if (typeof preset !== 'string') setText('')
+    setImg(null); setExpanded(false); setBusy(true); setWork('')
+    ctl.current = new AbortController()
+    const add = []
+    try {
+      const image = file ? await AI.prepareImage(file) : null
+      const out = await AI.ask({ key: key.key, get: () => store().S, update, date, text: t, image, history, signal: ctl.current.signal, status: x => setWork(String(x).slice(-140)) })
+      add.push({ r: 'a', t: (out.text || '기록했어요.') + (out.truncated ? '\n\n(답이 길어서 중간에 끊겼어요)' : ''), ts: Date.now(), cards: out.cards, ...(out.sources && out.sources.length ? { src: out.sources.slice(0, 5) } : {}) })
+    } catch (e) {
+      const code = e && e.code
+      if (e && ((e.cards && e.cards.length) || e.partial)) add.push({ r: 'a', t: ((e.partial || '') + (code === 'cancelled' ? '\n(멈췄어요)' : '')) || '기록은 반영됐어요.', ts: Date.now(), cards: e.cards || [] })
+      if (code !== 'cancelled') add.push({ r: 'e', t: AI.ERR_KO[code] ? AI.ERR_KO[code] + (code === 'bad_request' && e.message ? ` (${String(e.message).slice(0, 160)})` : '') : '답을 받지 못했어요. 다시 보내 주세요.', ts: Date.now() })
+    } finally {
+      const after = AI.chatOf(store().S, date)
+      update(s => AI.putChat(s, date, [...after, ...add]))
+      setBusy(false); ctl.current = null
+    }
+  }
+
+  useEffect(() => { if (endRef.current && (busy || msgs.length)) endRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [msgs.length, busy])
+  const full = { maxWidth: '100%', width: '100%' }
+
+  return <div className="nt-chat">
+    <div className="nt-chat-hdr">
+      <div className="chat-av"><Icon name="sparkles" /></div>
+      <div className="grow"><b>Claude</b><div className={'chat-st' + (busy ? ' live' : '')}>{busy ? '생각하는 중…' : `${dateKo(date)} 대화 · 기록 도우미`}</div></div>
+    </div>
+    <div className="msgs">
+      {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>기준</b> 탭 → Claude에서 넣어 주세요. 키가 없어도 위 표에서 직접 기록할 수 있어요.</div></div>}
+      {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">이렇게 말하면 돼요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· 라벨이나 인바디 사진 올리기</div></div>}
+      {msgs.map((m, i) => m.r === 'u'
+        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? '\n📷 사진' : ''}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
+        : m.r === 'e'
+          ? <div key={i} className="msg coach"><div className="bub err">{m.t}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
+          : <div key={i} className="msg coach" style={m.cards && m.cards.length ? full : undefined}>
+            <div className="bub nt-md"><MdText text={m.t} /></div>
+            {(m.cards || []).map((c, j) => <ChatCard key={j} c={c} />)}
+            {m.src && <div className="msg-t">출처: {m.src.map((x, j) => <span key={j}>{j ? ' · ' : ''}<a href={x.url} target="_blank" rel="noopener noreferrer">{x.title || hostOf(x.url)}</a></span>)}</div>}
+            <div className="msg-t">{timeKo(m.ts)}</div>
+          </div>)}
+      {busy && <div className="msg coach">
+        <div className="bub typing" aria-label="Claude가 생각하는 중"><i /><i /><i /></div>
+        {work && <div className="typing-eta">{work}</div>}
+      </div>}
+      <div ref={endRef} />
+    </div>
+    <div className="composer nt-inline">
+      {key && !busy && <div className="chips-row">
+        {QUICK.map(([ic, label, q]) => <button key={label} className="qchip" onClick={() => send(q)}><Icon name={ic} />{label}</button>)}
+      </div>}
+      {busy && <div className="chips-row"><button className="qchip" onClick={() => ctl.current && ctl.current.abort()}><Icon name="stop" />멈추기</button></div>}
+      {img && <div className="nt-pv"><img src={img.url} alt="" /><span>{img.file.name}</span><button className="iconbtn" onClick={() => setImg(null)} aria-label="사진 빼기"><Icon name="xmark" /></button></div>}
+      <div className={'composer-in' + (expanded ? ' tall' : '')}>
+        <input ref={photo} type="file" accept="image/*" hidden onChange={pickImg} />
+        <button className="send nt-cam" onClick={() => photo.current && photo.current.click()} disabled={!key || busy} aria-label="사진"><Icon name="camera" /></button>
+        <ChatInput value={text} onChange={setText} onSend={() => send()} placeholder={key ? 'Claude에게 말하기…' : '키를 넣으면 대화할 수 있어요'}
+          disabled={!key || busy} maxLength={2000} expanded={expanded} setExpanded={setExpanded} />
+        <button className="send" onClick={() => send()} disabled={!key || busy || (!text.trim() && !img)} aria-label="보내기"><Icon name="arrowUp" /></button>
+      </div>
+    </div>
+  </div>
+}
+
+/* ================= 기록 ================= */
+
+function Days({ S, go }) {
+  const N = NS.nutriOf(S), today = todayISO()
+  const sums = Object.keys(N.days).sort().reverse().map(d => NS.summarizeDay(S, d, today))
+  const week = sums.filter(s => C.dIndex(today) - C.dIndex(s.date) < 7 && s.date <= today)
+  const avg = k => week.length ? week.reduce((n, s) => n + s.tot[k], 0) / week.length : null
+  const okCount = k => week.filter(s => s.J && s.J[k] && s.J[k].s === 'ok').length
+  return <>
+    {week.length > 0 && <div className="card">
+      <CardHead icon="chartLine" tint="var(--blue)" eyebrow="최근 7일 평균" title={`기록 ${week.length}일`} />
+      <div className="nt-grid n" style={{ marginTop: 12 }}>
+        <div><div className="k">칼로리</div><div className="v">{f0(avg('k'))}kcal</div><div className="k">✅ {okCount('kcal')}/{week.length}일</div></div>
+        <div><div className="k">단백질</div><div className="v">{fx(avg('p'))}g</div><div className="k">✅ {okCount('protein')}/{week.length}일</div></div>
+        <div><div className="k">지방</div><div className="v">{fx(avg('f'))}g</div><div className="k">✅ {okCount('fat')}/{week.length}일</div></div>
+        <div><div className="k">나트륨</div><div className="v">{f0(avg('na'))}mg</div><div className="k">✅ {okCount('sodium')}/{week.length}일</div></div>
+        <div><div className="k">식비</div><div className="v">{f0(avg('cost'))}원</div></div>
+      </div>
+    </div>}
+    <Section title="날짜별 기록">
+      {!sums.length && <div className="chat-empty" style={{ padding: 14 }}>아직 기록한 날이 없어요.</div>}
+      {sums.map(s => <Row key={s.date} title={<>{dateKo(s.date)} <span className="tag">{NS.TYPE_KO[s.type]}</span></>}
+        subtitle={`${f0(s.tot.k)}kcal · 단백질 ${fx(s.tot.p)}g · 지방 ${fx(s.tot.f)}g · 나트륨 ${f0(s.tot.na)}${s.unk.na ? '+?' : ''} · ${f0(s.tot.cost)}원`}
+        value={s.J ? ['kcal', 'protein', 'fat', 'sodium'].map(k => NS.SYM[s.J[k].s]).join('') : ''} accessory="chevron" onClick={() => go(s.date)} />)}
+    </Section>
+  </>
+}
+
+/* ================= 몸 ================= */
+
+function Body({ S }) {
+  const N = NS.nutriOf(S), St = N.settings
+  const t = NS.trendOf(S)
+  const pts = (t.pts || []).map(p => ({ t: new Date(p.date + 'T12:00:00').getTime(), y: p.y, d: p.date, note: (p.dev === 'home' ? '집 체중계 환산' : '인바디') + (p.skip ? ' · 추세 제외' : '') }))
+  const weights = NS.weightPoints(S).slice().reverse()
+  const [allW, setAllW] = useState(false)
+  const ib = [...N.inbody].sort((a, b) => a.date < b.date ? 1 : -1)
+  const latestStd = ib.find(e => e.std && e.v && e.v.fat != null)
+  const goalA = latestStd ? NS.inbodyAnalysis(S, latestStd.date) : null
+  return <>
+    <div className="card">
+      <CardHead icon="scale" tint="var(--teal)" eyebrow={`체중 추세 · 최근 ${St.trend.days}일 회귀`}
+        title={t.lossWk != null ? `주 ${fx(Math.abs(t.lossWk), 2)}kg ${t.lossWk >= 0 ? '감소' : '증가'}` : '자료 부족'} sub={t.rule || undefined}
+        action={<Button size="sm" icon="plus" onClick={() => openSheet(close => <WeightSheet close={close} />)}>기록</Button>} />
+      {t.from && <div className="small muted n" style={{ marginTop: 8 }}>{md(t.from)}~{md(t.to)} · {t.n}개{t.widened ? ' (기간 안 자료가 적어 최근 6개)' : ''} · 집 체중계는 −{St.scaleOffset}kg 환산</div>}
+      {pts.length > 1 && <div className="chart" style={{ marginTop: 10 }}><LineChart points={pts} h={170} unit="kg" color="var(--teal)" ariaLabel="체중 추세" /></div>}
+    </div>
+
+    <Section title="체중 기록 · openGym 체중과 같은 기록" footer="스위치를 끄면 그날은 추세 계산에서 빠져요 (여행·공백 직후 등).">
+      {!weights.length && <div className="chat-empty" style={{ padding: 14 }}>아직 체중 기록이 없어요.</div>}
+      {(allW ? weights : weights.slice(0, 8)).map(w => <Row key={w.date} title={<span className="n">{fx(w.kg)}kg <span className={'tag' + (w.device === 'inbody' ? ' acc' : '')}>{w.device === 'inbody' ? '인바디' : '집'}</span></span>}
+        subtitle={`${dateKo(w.date)}${w.device === 'home' ? ` · 환산 ${fx(w.kg - St.scaleOffset, 2)}kg` : ''}`}>
+        <Switch checked={w.trend !== false} onChange={on => update(s => NS.setTrendSkip(s, w.date, !on))} aria-label={`${w.date} 추세에 넣기`} />
+        <button className="iconbtn" aria-label={`${w.date} 체중 지우기`} onClick={() => confirmSheet({ title: '체중을 지울까요?', message: `${dateKo(w.date)} 체중 기록을 지워요. openGym 체중 기록에서도 지워져요.`, confirmText: '지우기', danger: true, onConfirm: () => update(s => { NS.removeWeightDay(s, w.date) }) })}><Icon name="trash" /></button>
+      </Row>)}
+      {weights.length > 8 && <Row title={allW ? '접기' : `모두 보기 (${weights.length})`} onClick={() => setAllW(v => !v)} accessory="chevron" />}
+    </Section>
+
+    <div className="row between" style={{ margin: '0 4px 7px' }}><span className="sect-t" style={{ padding: 0 }}>인바디 · 오전·공복·운동 전끼리만 비교</span>
+      <Button size="sm" variant="plain" icon="plus" onClick={() => openSheet(close => <InbodySheet close={close} />)}>인바디</Button></div>
+    {!ib.length && <div className="card small muted">아직 인바디 기록이 없어요.</div>}
+    {ib.map(e => <InbodyItem key={e.date} S={S} e={e} />)}
+
+    <div style={{ height: 10 }} />
+    {(St.goals || []).map((g, i) => <div key={i} className="card">
+      <CardHead icon="target" tint="var(--orange)" eyebrow={`${g.key} 목표 · ${g.state || ''}`} title={`체지방 ${g.fat}kg · 체중 ${g.weight}kg`} sub={g.when} />
+      <div className="small n" style={{ marginTop: 8 }}>제지방 {g.ffm}kg · 골격근 {g.smm}kg · 체지방률 {g.pbf}% · FMI {g.fmi}</div>
+      {g.extra && <div className="small muted">{g.extra}</div>}
+      {i === 0 && goalA && goalA.goal && <>
+        <div className="small n" style={{ marginTop: 6 }}>지금({md(latestStd.date)}) 체지방 {fx(latestStd.v.fat)}kg · 남은 {fx(Math.max(0, goalA.goal.left))}kg{goalA.goal.eta ? ` · 약 ${goalA.goal.weeks[0]}~${goalA.goal.weeks[1]}주 (${md(goalA.goal.eta[0])}~${md(goalA.goal.eta[1])})` : ''}</div>
+        {goalA.goal.pct != null && <div className="nt-bar" aria-label={`진행 ${goalA.goal.pct}%`}><i style={{ width: goalA.goal.pct + '%' }} /></div>}
+      </>}
+    </div>)}
+    {(St.phases || []).length > 0 && <Section title="단계">
+      {St.phases.map((p, i) => <Row key={i} title={p.name} subtitle={`${p.kcal} · 단백질 ${p.protein} · 지방 ${p.fat}`} />)}
+    </Section>}
+  </>
+}
+
+function InbodyItem({ S, e }) {
+  const [open, setOpen] = useState(false)
+  const a = open ? NS.inbodyAnalysis(S, e.date) : null
+  const v = e.v || {}
+  const tags = <>{e.base === 'current' && <span className="tag acc">기준</span>}{e.base === 'past' && <span className="tag">지난 기준</span>}{!e.std && <span className="tag">비교 제외</span>}</>
+  return <div className="card">
+    <CardHead icon="gauge" tint="var(--purple)" eyebrow={<>{dateKo(e.date)} {tags}</>} title={`체지방 ${fx(v.fat)}kg · 골격근 ${fx(v.smm)}kg`}
+      sub={`${e.cond} · 체중 ${fx(v.weight)} · 체지방률 ${fx(v.pbf)}%`} toggle={{ expanded: open, onToggle: () => setOpen(o => !o) }} />
+    {open && a && <div style={{ marginTop: 10 }}>
+      <InbodyCard a={a} bare />
+      {e.note && <div className="small muted" style={{ marginTop: 6 }}>{e.note}</div>}
+      <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+        {e.base !== 'current' && e.std && <Button size="sm" variant="tinted" onClick={() => confirmSheet({ title: '새 기준으로 삼을까요?', message: '단백질 하한, 지방 하한, 적자 상한, 커트라인이 이 측정값으로 바뀌어요.', confirmText: '기준으로', onConfirm: () => { try { update(s => { NS.setBaseline(s, e.date) }) } catch (err) { toast(err.message) } } })}>기준으로 삼기</Button>}
+        <Button size="sm" icon="pencil" onClick={() => openSheet(close => <InbodySheet entry={e} close={close} />)}>고치기</Button>
+        <Button size="sm" variant="plain" className="dim" onClick={() => confirmSheet({ title: '인바디를 지울까요?', message: `${dateKo(e.date)} 측정값과 그날 인바디 체중을 지워요.`, confirmText: '지우기', danger: true, onConfirm: () => update(s => { NS.removeInbody(s, e.date) }) })}>지우기</Button>
+      </div>
+    </div>}
+  </div>
+}
+
+function WeightSheet({ close }) {
+  const [date, setDate] = useState(todayISO())
+  const [kg, setKg] = useState(null)
+  const [device, setDevice] = useState('home')
+  const save = () => {
+    if (!(kg > 0)) return
+    update(s => { NS.addWeight(s, { date, kg, device }) })
+    const t = NS.trendOf(store().S)
+    toast(t.lossWk != null ? `기록했어요 · 추세 주 ${fx(t.lossWk, 2)}kg 감소` : '기록했어요')
+    close()
+  }
+  return <>
+    <h3>체중 기록</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>openGym 체중 기록에 같이 들어가요. 집 체중계 값은 추세에서 −{NS.nutriOf(store().S).settings.scaleOffset}kg로 환산해요.</div>
+    <label className="measure-date"><span>날짜</span><DateField value={date} max={todayISO()} onChange={setDate} label="날짜" /></label>
+    <div className="measure-form"><NumIn wide label="체중" unit="kg" value={kg} onChange={setKg} /></div>
+    <div style={{ height: 12 }} />
+    <Segmented value={device} onChange={setDevice} options={[{ value: 'home', label: '집 체중계' }, { value: 'inbody', label: '인바디' }]} />
+    <SheetEnd onSave={save} disabled={!(kg > 0)} close={close} />
+  </>
+}
+
+function InbodySheet({ entry, close }) {
+  const [date, setDate] = useState(entry ? entry.date : todayISO())
+  const [cond, setCond] = useState(entry ? entry.cond : '오전·공복·운동 전')
+  const [std, setStd] = useState(entry ? !!entry.std : true)
+  const [note, setNote] = useState(entry ? entry.note || '' : '')
+  const [vals, setVals] = useState(() => ({ ...(entry ? entry.v : {}) }))
+  const save = () => {
+    try {
+      update(s => { NS.putInbody(s, { date, values: vals, condition: cond, standard: std, note }) })
+      close()
+      toast('인바디를 기록했어요. 몸 탭에서 점검 결과를 볼 수 있어요.')
+    } catch (e) { toast(e.message) }
+  }
+  return <>
+    <h3>{entry ? '인바디 고치기' : '인바디 기록'}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>비교는 오전·공복·운동 전 조건끼리만 해요. 사진은 대화창에 올리면 Claude가 읽어서 넣어요.</div>
+    <label className="measure-date"><span>날짜</span><DateField value={date} max={todayISO()} onChange={setDate} label="날짜" /></label>
+    <div className="sect-b" style={{ marginBottom: 14 }}>
+      <Row title="기준 조건" subtitle="오전·공복·운동 전에 잰 값"><Switch checked={std} onChange={setStd} /></Row>
+    </div>
+    <div className="measure-form">
+      <TextIn wide label="측정 조건" value={cond} onChange={setCond} />
+      {NS.IB_FIELDS.map(([k, n, u]) => <NumIn key={k} label={n} unit={u} value={vals[k]} onChange={x => setVals(v => ({ ...v, [k]: x }))} />)}
+      <TextIn wide label="메모" value={note} onChange={setNote} />
+    </div>
+    <SheetEnd onSave={save} disabled={!(vals.weight > 0)} close={close} />
+  </>
+}
+
+/* ================= 식품 ================= */
+
+function Foods({ S }) {
+  const N = NS.nutriOf(S), St = N.settings, D = NS.derivedOf(S)
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('all')
+  const [sort, setSort] = useState('name')
+  const s = q.trim().toLowerCase()
+  let list = N.foods.filter(f => (cat === 'off' ? f.off : !f.off && (cat === 'all' || f.cat === cat)) && (!s || (f.name + ' ' + (f.short || '')).toLowerCase().includes(s)))
+    .map(f => ({ f, m: C.foodMetrics(f, St, D) }))
+  if (sort === 'won') list = list.sort((a, b) => (a.m.won ?? 1e9) - (b.m.won ?? 1e9))
+  else if (sort === 'kpg') list = list.sort((a, b) => (a.m.kpg ?? 1e9) - (b.m.kpg ?? 1e9))
+  else list = list.sort((a, b) => (a.f.short || a.f.name).localeCompare(b.f.short || b.f.name, 'ko'))
+  return <>
+    <SearchField value={q} onChange={e => setQ(e.target.value)} onClear={() => setQ('')} placeholder="식품 찾기" aria-label="식품 찾기" />
+    <div className="chips" style={{ margin: '8px -4px' }}>{CATS.map(c => <button key={c.v} className={'chip' + (cat === c.v ? ' on' : '')} onClick={() => setCat(c.v)}>{c.l}</button>)}</div>
+    <Segmented value={sort} onChange={setSort} options={[{ value: 'name', label: '이름순' }, { value: 'won', label: '원/g' }, { value: 'kpg', label: 'kcal/g' }]} />
+    <div style={{ height: 14 }} />
+    <Section title={`식품 ${list.length}개`} footer={`kcal/g는 단백질 1g당 칼로리예요. 쉬는 날 커트라인 ${D ? fx(D.cutline.rest) : '?'} 이하면 ✅. 🔴는 기본양 기준 나트륨 ${f0(St.sodium.caution)}mg 이상.`}>
+      {!list.length && <div className="chat-empty" style={{ padding: 14 }}>없어요.</div>}
+      {list.map(({ f, m }) => <Row key={f.id}
+        title={<>{f.short || f.name}{f.gift && <> <span className="tag">선물</span></>}{f.est && f.est.length > 0 && <> <span className="tag">추정</span></>}</>}
+        subtitle={`${fx(f.per)}${f.unit} · 단백질 ${fx(f.p)}g · ${f0(f.k)}kcal · 나트륨 ${f.na == null ? '?' : f0(f.na)}mg${m.salty ? ' 🔴' : ''}${m.kpg != null ? ` · ${fx(m.kpg)} kcal/g ${m.pass ? '✅' : '❌'}` : ''}`}
+        value={m.won != null ? f0(m.won) + '원/g' : f.gift ? '선물' : '가격 ?'} accessory="chevron"
+        onClick={() => openSheet(close => <FoodSheet food={f} close={close} />)} />)}
+    </Section>
+    <Button icon="plus" onClick={() => openSheet(close => <FoodSheet close={close} />)}>새 식품</Button>
+    <div style={{ height: 22 }} />
+    <Aliases S={S} />
+  </>
+}
+
+const FOOD_NUM = [['per', '기준량', null], ['p', '단백질', 'g'], ['c', '탄수', 'g'], ['f', '지방', 'g'], ['k', '칼로리', 'kcal'], ['na', '나트륨', 'mg'], ['price', '가격 (기준량당)', '원'], ['dq', '기본 먹는 양', null]]
+
+function FoodSheet({ food, close }) {
+  const S = useStore(s => s.S)
+  const St = NS.nutriOf(S).settings, D = NS.derivedOf(S)
+  const [x, setX] = useState(() => food ? { ...food } : { name: '', unit: 'g', per: 100, cat: 'menu', p: null, c: null, f: null, k: null, na: null, price: null, dq: null, pack: '', note: '' })
+  const set = (k, v) => setX(o => ({ ...o, [k]: v }))
+  const check = C.labelCheck({ ...x, name: x.name }, St, D)
+  const save = () => {
+    if (!String(x.name || '').trim() || x.p == null || x.k == null) { toast('이름, 단백질, 칼로리는 꼭 넣어 주세요'); return }
+    update(s => {
+      const N = NS.draftNutri(s)
+      const clean = { ...x, name: String(x.name).trim(), short: String(x.short || x.name).trim(), per: x.per || 1, dq: x.dq || x.per || 1 }
+      if (food) N.foods = N.foods.map(f => f.id === food.id ? { ...f, ...clean } : f)
+      else {
+        let id = 'u' + Math.random().toString(36).slice(2, 8); while (N.foods.some(f => f.id === id)) id = 'u' + Math.random().toString(36).slice(2, 8)
+        N.foods = [...N.foods, { ...clean, id, est: [], off: false, gift: false, added: todayISO() }]
+      }
+    })
+    close(); toast(food ? '고쳤어요. 지난 기록은 그때 값 그대로예요.' : '새 식품을 넣었어요')
+  }
+  return <>
+    <h3>{food ? (food.short || food.name) : '새 식품'}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>영양값은 기준량({fx(x.per)}{x.unit}) 기준이에요. 고쳐도 이미 기록한 날은 그대로예요.</div>
+    <div className="measure-form">
+      <TextIn wide label="이름" value={x.name} onChange={v => set('name', v)} />
+      <TextIn label="단위" value={x.unit} onChange={v => set('unit', v)} placeholder="g, ml, 개, 팩" />
+      <label className="measure-field"><span>분류</span><select className="field nt-text" value={x.cat} onChange={e => set('cat', e.target.value)}>{CATS.filter(c => c.v !== 'all' && c.v !== 'off').map(c => <option key={c.v} value={c.v}>{c.l}</option>)}</select></label>
+      {FOOD_NUM.map(([k, n, u]) => <NumIn key={k} label={n} unit={u || x.unit} value={x[k]} onChange={v => set(k, v)} />)}
+      <TextIn wide label="구매 단위" value={x.pack || ''} onChange={v => set('pack', v)} placeholder="예: 1.2kg 13,000원" />
+      <TextIn wide label="메모" value={x.note || ''} onChange={v => set('note', v)} />
+    </div>
+    {food && <div className="sect-b" style={{ marginTop: 14 }}><Row title="안 씀" subtitle="목록과 찾기에서 숨겨요"><Switch checked={!!x.off} onChange={v => set('off', v)} /></Row></div>}
+    {x.p != null && x.k != null && <FoodCheckCard x={check} plain />}
+    <SheetEnd onSave={save} close={close} />
+  </>
+}
+
+function Aliases({ S }) {
+  const N = NS.nutriOf(S), fm = C.foodMap(N.foods)
+  const list = (N.settings.aliases || []).slice().sort((a, b) => a.w.localeCompare(b.w, 'ko'))
+  const del = a => update(s => { const Nd = NS.draftNutri(s); Nd.settings = { ...Nd.settings, aliases: (Nd.settings.aliases || []).filter(x => x.w !== a.w) } })
+  return <>
+    <Section title="별칭 · 내가 쓰는 말 → 식품">
+      {list.map(a => <Row key={a.w} title={a.w} subtitle={`${fm[a.food] ? (fm[a.food].short || fm[a.food].name) : a.food}${a.qty != null ? ` ${a.qty}${fm[a.food] ? fm[a.food].unit : ''}` : ''}${a.note ? ` · ${a.note}` : ''}`}>
+        <button className="iconbtn" aria-label={`${a.w} 별칭 지우기`} onClick={() => del(a)}><Icon name="trash" /></button>
+      </Row>)}
+      <Row icon="plus" iconTint="var(--acc)" title="별칭 넣기" accessory="chevron" onClick={() => openSheet(close => <AliasSheet close={close} />)} />
+    </Section>
+  </>
+}
+
+function AliasSheet({ close }) {
+  const N = NS.nutriOf(store().S), fm = C.foodMap(N.foods)
+  const [w, setW] = useState(''), [food, setFood] = useState(''), [qty, setQty] = useState(null)
+  const save = () => {
+    if (!w.trim() || !fm[food]) { toast('말과 식품을 골라 주세요'); return }
+    update(s => { const Nd = NS.draftNutri(s); Nd.settings = { ...Nd.settings, aliases: (Nd.settings.aliases || []).filter(a => a.w !== w.trim()).concat([{ w: w.trim(), food, qty, note: '' }]) } })
+    close()
+  }
+  return <>
+    <h3>별칭 넣기</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>대화창과 음식 찾기에서 이 말을 그 식품으로 알아들어요.</div>
+    <div className="measure-form">
+      <TextIn label="내가 쓰는 말" value={w} onChange={setW} placeholder="예: 돈까스" />
+      <NumIn label="기본 양" value={qty} onChange={setQty} unit={fm[food] ? fm[food].unit : null} />
+      <label className="measure-field" style={{ gridColumn: '1 / -1' }}><span>식품</span><select className="field nt-text" value={food} onChange={e => setFood(e.target.value)}><option value="">고르기</option>{N.foods.filter(f => !f.off).slice().sort((a, b) => (a.short || a.name).localeCompare(b.short || b.name, 'ko')).map(f => <option key={f.id} value={f.id}>{f.short || f.name}</option>)}</select></label>
+    </div>
+    <SheetEnd onSave={save} disabled={!w.trim() || !food} close={close} />
+  </>
+}
+
+/* ================= 기준 ================= */
+
+const getP = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o)
+const setP = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) a = a[k] = Array.isArray(a[k]) ? [...a[k]] : { ...a[k] }; a[ks[ks.length - 1]] = v }
+const SETTINGS = [
+  ['칼로리', [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal'], ['maint.workout', '유지선 운동일', 'kcal'], ['maint.rest', '유지선 쉬는 날', 'kcal']]],
+  ['단백질', [['protein.mult', '하한 = 제지방 ×', null], ['protein.top', '범위 위', 'g'], ['protein.upperMult', '근거 상한 = 제지방 ×', null], ['protein.estErr', '추정 오차 비율', null]]],
+  ['지방·나트륨', [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '🔴 기본양 기준', 'mg']]],
+  ['적자·추세', [['deficitPerKgFat', '적자 상한 = 체지방 ×', null], ['kcalPerKgFat', '지방 1kg', 'kcal'], ['trend.days', '추세 기간', '일'], ['trend.low', '유지 하한', 'kg/주'], ['trend.high', '상향 기준', 'kg/주'], ['scaleOffset', '집 체중계 보정', 'kg']]],
+  ['몸·기타', [['height', '키', 'cm'], ['fatStart', '시작 체지방', 'kg'], ['lossRate.0', '감량 속도 아래', 'kg/주'], ['lossRate.1', '감량 속도 위', 'kg/주'], ['volumeRef', '기준 볼륨', 'kg'], ['labelTol', '라벨 일치 허용 비율', null]]],
+]
+
+function Rules({ S }) {
+  const N = NS.nutriOf(S), St = N.settings, D = NS.derivedOf(S), base = NS.baselineOf(S)
+  const pick = useImport()
+  return <>
+    <div className="card">
+      <CardHead icon="target" tint="var(--green)" eyebrow={base ? `기준 인바디 ${dateKo(base.date)}` : '기준 인바디 없음'} title="지금의 기준"
+        sub={base ? `체중 ${base.v.weight} · 체지방 ${base.v.fat}kg · 제지방 ${base.v.ffm}kg` : '몸 탭에서 인바디를 넣고 기준으로 삼아 주세요'} />
+      {D && <div className="nt-grid n" style={{ marginTop: 12 }}>
+        <div><div className="k">단백질 하한 · 범위</div><div className="v">{D.pFloor}g · ~{D.pTop}g</div><div className="k">근거 상한 {D.pUpper}g</div></div>
+        <div><div className="k">지방 목표 · 하한</div><div className="v">{D.fatTarget}g · {fx(D.fatFloor)}g</div></div>
+        <div><div className="k">칼로리 목표</div><div className="v">{f0(St.kcal.workout)} / {f0(St.kcal.rest)}</div><div className="k">운동일 / 쉬는 날</div></div>
+        <div><div className="k">적자 상한</div><div className="v">{f0(D.cap)}kcal/일</div><div className="k">주 {fx(D.cap * 7 / St.kcalPerKgFat, 2)}kg 지방</div></div>
+        <div><div className="k">커트라인</div><div className="v">{fx(D.cutline.rest)} / {fx(D.cutline.workout)}</div><div className="k">kcal/g, 쉬는 날 / 운동일</div></div>
+        <div><div className="k">FMI · FFMI(보정)</div><div className="v">{fx(D.fmi, 2)} · {fx(D.ffmi)}</div></div>
+        <div><div className="k">나트륨 상한</div><div className="v">{f0(St.sodium.max)}mg</div></div>
+        <div><div className="k">유지선</div><div className="v">{f0(St.maint.workout)} / {f0(St.maint.rest)}</div></div>
+      </div>}
+    </div>
+    <GuideSection S={S} />
+    <SettingsForm St={St} />
+    <ClaudeSection S={S} />
+    <NotesSection N={N} />
+    <Section title="기록 파일" footer="내보낸 파일에는 식단·인바디·체중·식품·기준과 최근 120일 openGym 운동 요약이 들어 있어요. 구글 드라이브에 저장하면 Claude 채팅에서 바로 읽을 수 있어요. openGym 자동 백업에도 식단 기록이 같이 들어가요.">
+      <Row icon="share" iconTint="var(--blue)" title="내보내기" subtitle="구글 드라이브 등에 저장" accessory="chevron" onClick={() => exportFile(store().S)} />
+      <Row icon="download" iconTint="var(--green)" title="가져오기" subtitle="같은 날짜는 파일 쪽으로 바꿔요" accessory="chevron" onClick={pick.open} />
+    </Section>
+    {pick.input}
+  </>
+}
+
+async function exportFile(S) {
+  const json = JSON.stringify(NS.exportNutri(S), null, 1)
+  const name = `opengym-diet-${todayISO()}.json`
+  try {
+    if (MOBILE) await shareExport(json, name)
+    else {
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+    }
+  } catch (e) { if (!/cancel/i.test(String(e && e.message))) toast('내보내지 못했어요: ' + (e && e.message || e)) }
+}
+
+const setSettings = fn => update(s => { const N = NS.draftNutri(s); N.settings = fn({ ...N.settings }) })
+
+function GuideSection({ S }) {
+  const N = NS.nutriOf(S), St = N.settings, fm = C.foodMap(N.foods)
+  const rules = St.extraRules || [], defs = St.defaults || []
+  return <>
+    <Section title="추가 지침 · Claude가 꼭 지킬 것" footer="여기 쓴 문장은 다음 대화부터 바로 적용돼요. 대화창에 '앞으로 ~해줘'라고 말해도 여기에 들어와요.">
+      {rules.map((r, i) => <Row key={i} title={r}>
+        <button className="iconbtn" aria-label="지침 지우기" onClick={() => confirmSheet({ title: '이 지침을 지울까요?', message: r, confirmText: '지우기', danger: true, onConfirm: () => setSettings(o => ({ ...o, extraRules: (o.extraRules || []).filter((_, j) => j !== i) })) })}><Icon name="trash" /></button>
+      </Row>)}
+      <Row icon="plus" iconTint="var(--acc)" title="지침 넣기" accessory="chevron" onClick={() => openSheet(close => <RuleSheet close={close} />)} />
+    </Section>
+    <Section title="매일 기본 포함" footer="새로 시작하는 날에 자동으로 들어가요. 이미 기록한 날은 그대로예요.">
+      {defs.map((d, i) => { const f = fm[d.food]; return <Row key={i} title={f ? (f.short || f.name) : d.food} subtitle={`${d.qty}${f ? f.unit : ''} · 끼니 '기본'`}>
+        <button className="iconbtn" aria-label="기본 포함 빼기" onClick={() => setSettings(o => ({ ...o, defaults: (o.defaults || []).filter((_, j) => j !== i) }))}><Icon name="trash" /></button>
+      </Row> })}
+      <Row icon="plus" iconTint="var(--acc)" title="기본 포함 넣기" accessory="chevron" onClick={() => openSheet(close => <DefaultSheet close={close} />)} />
+    </Section>
+  </>
+}
+
+function RuleSheet({ close }) {
+  const [text, setText] = useState('')
+  const save = () => { const t = text.trim(); if (!t) return; setSettings(o => ({ ...o, extraRules: [...(o.extraRules || []), t.slice(0, 300)] })); close(); toast('지침을 넣었어요. 다음 대화부터 적용돼요.') }
+  return <>
+    <h3>지침 넣기</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>Claude가 대화할 때 꼭 지킬 규칙을 한 문장으로 써 주세요. 예: 라면은 국물 나트륨을 절반만 계산해.</div>
+    <div className="measure-form"><label className="measure-field" style={{ gridColumn: '1 / -1' }}><span>지침</span><textarea className="field area nt-text" rows={3} maxLength={300} value={text} onChange={e => setText(e.target.value)} /></label></div>
+    <SheetEnd onSave={save} disabled={!text.trim()} close={close} />
+  </>
+}
+
+function DefaultSheet({ close }) {
+  const N = NS.nutriOf(store().S), fm = C.foodMap(N.foods)
+  const [food, setFood] = useState(''), [qty, setQty] = useState(1)
+  const save = () => { if (!fm[food] || !(qty > 0)) return; setSettings(o => ({ ...o, defaults: [...(o.defaults || []).filter(d => d.food !== food), { food, qty }] })); close() }
+  return <>
+    <h3>기본 포함 넣기</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>매일 먹는 것을 넣어 두면 새 날마다 자동으로 기록돼요.</div>
+    <div className="measure-form">
+      <label className="measure-field" style={{ gridColumn: '1 / -1' }}><span>식품</span><select className="field nt-text" value={food} onChange={e => setFood(e.target.value)}><option value="">고르기</option>{N.foods.filter(f => !f.off).slice().sort((a, b) => (a.short || a.name).localeCompare(b.short || b.name, 'ko')).map(f => <option key={f.id} value={f.id}>{f.short || f.name}</option>)}</select></label>
+      <NumIn wide label="양" unit={fm[food] ? fm[food].unit : null} value={qty} onChange={setQty} />
+    </div>
+    <SheetEnd onSave={save} disabled={!food || !(qty > 0)} close={close} />
+  </>
+}
+
+function SettingsForm({ St }) {
+  const [draft, setDraft] = useState(null)
+  const cur = draft || St
+  const set = (p, v) => setDraft(d => { const o = JSON.parse(JSON.stringify(d || St)); setP(o, p, v); return o })
+  const save = () => { const next = draft; update(s => { const N = NS.draftNutri(s); N.settings = next }); setDraft(null); toast('기준을 저장했어요') }
+  return <>
+    {SETTINGS.map(([g, rows]) => <section key={g} className="sect">
+      <h2 className="sect-t">판정 기준 · {g}</h2>
+      <div className="card" style={{ marginBottom: 0 }}><div className="measure-form">{rows.map(([p, n, u]) => <NumIn key={p} label={n} unit={u} value={getP(cur, p)} onChange={v => set(p, v)} />)}</div></div>
+    </section>)}
+    {draft && <div className="row" style={{ gap: 8, marginBottom: 22 }}>
+      <Button variant="primary" onClick={save}>기준 저장</Button>
+      <Button variant="plain" className="dim" onClick={() => setDraft(null)}>되돌리기</Button>
+    </div>}
+  </>
+}
+
+function ClaudeSection({ S }) {
+  const St = NS.nutriOf(S).settings
+  const [key, setKey] = useState(undefined)
+  const reload = () => AI.loadKey().then(setKey)
+  useEffect(() => { reload() }, [])
+  const setS = (k, v) => update(s => { const N = NS.draftNutri(s); N.settings = { ...N.settings, [k]: v } })
+  const usage = NS.nutriOf(S).usage || {}
+  const months = Object.keys(usage).sort().reverse().slice(0, 3)
+  const status = key === undefined ? '확인 중…' : key === null ? '아직 없어요' : key.from === 'coach' ? 'AI 코치의 Anthropic 키를 쓰는 중' : `넣어 둠 (…${key.key.slice(-4)})`
+  return <>
+    <Section title="Claude · 대화창" footer="Max 구독의 월 API 크레딧: claude.ai 설정 → 결제(Billing)에서 Console 조직을 연결한 뒤, platform.claude.com → API Keys에서 키를 만들어 넣으세요. 키는 이 폰의 보안 저장소에만 있고 백업·내보내기에는 들어가지 않아요.">
+      <Row icon="key" iconTint="var(--orange)" title="API 키" subtitle={status} accessory="chevron" onClick={() => openSheet(close => <KeySheet keyInfo={key} close={() => { close(); reload() }} />)} />
+      <Row icon="sparkles" iconTint="var(--green)" title="모델" subtitle="자동: 사진·분석·질문은 Sonnet 5.5, 짧은 기록은 Haiku 5.5">
+        <Segmented value={['haiku', 'sonnet'].includes(St.model) ? St.model : 'auto'} onChange={v => setS('model', v)} className="nt-seg-s"
+          options={[{ value: 'auto', label: '자동' }, { value: 'haiku', label: 'Haiku' }, { value: 'sonnet', label: 'Sonnet' }]} />
+      </Row>
+      <Row icon="globe" iconTint="var(--blue)" title="웹 검색" subtitle="모르는 제품 영양값 찾기 (검색 요금 따로)"><Switch checked={St.webSearch !== false} onChange={v => setS('webSearch', v)} /></Row>
+      <Row icon="bell" iconTint="var(--red)" title="하루 대화 한도" subtitle="0이면 없음">
+        <span className="measure-input nt-cap"><NumberField decimal={false} value={St.claudeDaily ?? 80} onChange={v => setS('claudeDaily', v ?? 0)} /><i>개</i></span>
+      </Row>
+    </Section>
+    <Section title="사용량 · 이 폰에서 보낸 것" footer="금액은 공개 단가(100만 토큰당 Haiku 5.5 입력 $0.10·출력 $0.50, Sonnet 5.5 입력 $2·출력 $10)로 계산한 추정이에요. 웹 검색 요금은 빠져 있어요. 정확한 금액은 Console의 Usage에서 확인하세요.">
+      {!months.length && <div className="chat-empty" style={{ padding: 14 }}>아직 없어요.</div>}
+      {months.map(m => { const x = usage[m]; return <Row key={m} title={m} subtitle={`메시지 ${x.msgs}개 · 호출 ${x.calls}번 · 입력 ${f0(x.in)} · 캐시 ${f0(x.cr + x.cw)} · 출력 ${f0(x.out)} 토큰${x.searches ? ` · 검색 ${x.searches}번` : ''}`} value={`약 $${fx(x.cost, 2)}`} /> })}
+    </Section>
+  </>
+}
+
+function KeySheet({ keyInfo, close }) {
+  const [input, setInput] = useState('')
+  const [testing, setTesting] = useState(false)
+  const [msg, setMsg] = useState('')
+  const save = async () => {
+    const k = input.trim()
+    if (!AI.looksLikeKey(k)) { toast('sk-ant-로 시작하는 키를 넣어 주세요'); return }
+    await AI.saveKey(k); toast('키를 저장했어요. 이 폰의 보안 저장소에만 있어요.'); close()
+  }
+  const test = async () => {
+    const k = input.trim() || (keyInfo && keyInfo.key)
+    if (!k) return
+    setTesting(true); setMsg(await fetchTest(k)); setTesting(false)
+  }
+  return <>
+    <h3>Claude API 키</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>{keyInfo ? (keyInfo.from === 'coach' ? '지금은 AI 코치의 Anthropic 키를 쓰고 있어요. 식단 탭 키를 따로 넣으면 그 키를 써요.' : `지금 키: …${keyInfo.key.slice(-4)}`) : '아직 키가 없어요.'}</div>
+    <div className="measure-form"><TextIn wide label="새 키" type="password" value={input} onChange={setInput} placeholder="sk-ant-…" /></div>
+    {msg && <div className="small" style={{ marginTop: 10 }}>{msg}</div>}
+    <div style={{ height: 14 }} />
+    <Button variant="primary" onClick={save} disabled={!input.trim()}>저장</Button>
+    <div style={{ height: 8 }} />
+    <Button variant="tinted" onClick={test} disabled={testing || (!input.trim() && !keyInfo)}>{testing ? '확인 중…' : '연결 확인'}</Button>
+    {keyInfo && keyInfo.from === 'own' && <><div style={{ height: 8 }} /><Button variant="danger" onClick={async () => { await AI.forgetKey(); close() }}>키 지우기</Button></>}
+    <div style={{ height: 8 }} />
+    <Button variant="ghost" className="dim" onClick={close}>닫기</Button>
+  </>
+}
+
+async function fetchTest(key) {
+  try {
+    const { nativeFetch } = await import('../lib/capacitor-fetch.js')
+    const res = await nativeFetch(AI.API_URL, { method: 'POST', body: JSON.stringify({ model: AI.MODELS.haiku, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }),
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': AI.API_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' } })
+    if (res.ok) return '연결됐어요 ✅'
+    const t = await res.text(); let m = ''; try { m = JSON.parse(t).error.message } catch { m = t.slice(0, 120) }
+    if (res.status === 401) return '키가 맞지 않아요 (401)'
+    if (/credit balance|credits/i.test(m)) return '크레딧이 없어요: ' + m.slice(0, 100)
+    return `연결은 됐지만 오류예요 (${res.status}): ${m.slice(0, 100)}`
+  } catch (e) { return '연결하지 못했어요: ' + (e && e.message || e) }
+}
+
+function NotesSection({ N }) {
+  const Nt = N.notes || {}
+  const log = (Nt.log || []).slice().reverse()
+  const list = (title, arr) => arr && arr.length ? <div className="small" style={{ marginBottom: 10 }}><b>{title}</b><ul className="nt-flags" style={{ marginTop: 2 }}>{arr.map((x, i) => <li key={i}>{x}</li>)}</ul></div> : null
+  return <>
+    <section className="sect">
+      <h2 className="sect-t">메모 · Claude가 참고하는 정보</h2>
+      <div className="card" style={{ marginBottom: 0 }}>
+        {Nt.profile && <div className="small" style={{ marginBottom: 10 }}><b>프로필</b><br />{Nt.profile}</div>}
+        {list('보충제', Nt.supplements)}
+        {list('열린 항목', Nt.open)}
+        {list('지금까지 결론', Nt.conclusions)}
+        {Nt.measure && <div className="small" style={{ marginBottom: 10 }}><b>측정 원칙</b><br />{Nt.measure}</div>}
+        <Button size="sm" icon="pencil" onClick={() => openSheet(close => <NotesSheet close={close} />)}>고치기</Button>
+      </div>
+    </section>
+    {log.length > 0 && <Section title="대화에서 남긴 메모">
+      {log.map((l, i) => <Row key={i} title={l.text} subtitle={dateKo(l.date)}>
+        <button className="iconbtn" aria-label="메모 지우기" onClick={() => update(s => { const Nd = NS.draftNutri(s); const all = Nd.notes.log || []; const idx = all.length - 1 - i; Nd.notes = { ...Nd.notes, log: all.filter((_, j) => j !== idx) } })}><Icon name="trash" /></button>
+      </Row>)}
+    </Section>}
+  </>
+}
+
+function NotesSheet({ close }) {
+  const Nt = NS.nutriOf(store().S).notes || {}
+  const [profile, setProfile] = useState(Nt.profile || '')
+  const [supp, setSupp] = useState((Nt.supplements || []).join('\n'))
+  const [open, setOpen] = useState((Nt.open || []).join('\n'))
+  const [concl, setConcl] = useState((Nt.conclusions || []).join('\n'))
+  const [measure, setMeasure] = useState(Nt.measure || '')
+  const lines = t => t.split('\n').map(x => x.trim()).filter(Boolean)
+  const save = () => { update(s => { const N = NS.draftNutri(s); N.notes = { ...N.notes, profile: profile.trim(), supplements: lines(supp), open: lines(open), conclusions: lines(concl), measure: measure.trim() } }); close(); toast('메모를 저장했어요') }
+  const area = (label, v, set, rows) => <label className="measure-field" style={{ gridColumn: '1 / -1' }}><span>{label}</span><textarea className="field area nt-text" rows={rows} value={v} onChange={e => set(e.target.value)} /></label>
+  return <>
+    <h3>메모 고치기</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>목록은 한 줄에 하나씩 써요. Claude가 대화할 때 참고해요.</div>
+    <div className="measure-form">
+      {area('프로필', profile, setProfile, 2)}
+      {area('보충제', supp, setSupp, 4)}
+      {area('열린 항목', open, setOpen, 5)}
+      {area('지금까지 결론', concl, setConcl, 6)}
+      {area('측정 원칙', measure, setMeasure, 3)}
+    </div>
+    <SheetEnd onSave={save} close={close} />
+  </>
+}

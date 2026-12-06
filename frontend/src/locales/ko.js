@@ -371,6 +371,8 @@ export default {
   'Resume': '이어하기',
   'Stats': '통계',
   'Exercises': '운동',
+  'Diet': '식단',
+  'Meals, InBody checks and a Claude chat that logs them.': '식단 기록, 인바디 점검, 대화로 기록해 주는 Claude.',
   'By muscle': '근육별',
   'Explore muscles': '근육 탐색',
   'Choose a muscle to see exercises that train it.': '운동하는 부위를 선택해 해당 근육을 훈련하는 운동을 확인하세요.',

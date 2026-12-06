@@ -344,7 +344,8 @@ const detectedLang = () => {
 // merged under a saved copy it would claim that every existing profile never chose.
 export function freshState() {
   const s = clone(DEF)
-  s.lang = detectedLang()
+  // 이 빌드(식단 탭 포함)는 한국어로 시작한다. 휴대폰 앱에는 서버 설정이 없어서 원래는 영어로 시작했다.
+  s.lang = detectedLang() === 'en' ? 'ko' : detectedLang()
   s.langAuto = true
   s.weighIn = false
   // Exercise animations: Small (v1.3.11), a thumbnail beside the exercise name that a tap opens,

@@ -1,0 +1,86 @@
+/* 식단 탭 (views/Nutrition.jsx). 카드·목록·입력·대화는 openGym 것(index.css, coach.css)을 쓰고,
+   여기에는 영양 라벨, 7칸 표, 대화창을 페이지 안에 두는 데 필요한 것만 둔다. */
+.nt .seg.nt-tabs{margin:0 0 14px}
+.nt .n,.nt-t td,.nt-t th,.nt-lrow .v{font-variant-numeric:tabular-nums}
+.nt .ok,.nt-ccard .ok{color:var(--green-ink)} .nt .warn,.nt-ccard .warn{color:var(--orange-ink)} .nt .bad,.nt-ccard .bad{color:var(--red-ink)} .nt .mute,.nt-ccard .mute{color:var(--label-2)}
+
+/* 날짜 줄 */
+.nt-date{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.nt-date b{font-size:var(--fs-title3);font-weight:600;letter-spacing:var(--ls-title)}
+.nt-date .sub{font-size:var(--fs-footnote);color:var(--label-2)}
+.nt-date .mid{flex:1;text-align:center;min-width:0}
+.nt-date .mid button{background:none;border:0;color:var(--acc-ink);font:inherit;cursor:pointer}
+.nt-type{margin:0 0 4px}
+.nt-type-hint{font-size:var(--fs-footnote);color:var(--label-2);margin:0 4px 12px}
+
+/* 영양 라벨 */
+.nt-label .card-head{margin-bottom:6px}
+.nt-lrow{display:grid;grid-template-columns:4.2em 1fr auto;align-items:baseline;gap:8px;padding:9px 0;border-top:var(--hair) solid var(--sep)}
+.nt-label .card-head+.nt-lrow{border-top:0}
+.nt-lrow b{font-weight:600}
+.nt-lrow .v{font-size:var(--fs-body);font-weight:600;min-width:0}
+.nt-lrow .v small{font-size:var(--fs-footnote);font-weight:400;color:var(--label-2)}
+.nt-lrow .s{font-size:var(--fs-subhead);white-space:nowrap;text-align:end}
+.nt-lrow.big .v{font-size:var(--fs-title2);letter-spacing:-.02em}
+.nt-foot{margin-top:8px;padding-top:10px;border-top:2px solid var(--sep);display:grid;gap:3px;font-size:var(--fs-footnote);color:var(--label-2)}
+
+/* 7칸 표: 390px 폰에서 일곱 칸이 다 보이게 */
+.nt-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;overscroll-behavior-y:auto;touch-action:pan-x pan-y;margin:0 -16px;padding:0 16px}
+.nt-t{width:100%;border-collapse:collapse;font-size:.75rem;line-height:1.3;letter-spacing:-.01em}
+.nt-t th{font-weight:500;color:var(--label-2);text-align:end;padding:4px 3px;white-space:nowrap;font-size:.6875rem}
+.nt-t td{text-align:end;padding:7px 3px;border-top:var(--hair) solid var(--sep);white-space:nowrap}
+.nt-t th:first-child,.nt-t td:first-child{text-align:start;padding-inline-start:0;white-space:normal;min-width:5.5em;word-break:keep-all}
+.nt-t th:last-child,.nt-t td:last-child{padding-inline-end:0}
+.nt-t td:first-child .q{color:var(--label-2);font-size:.6875rem;margin-inline-start:3px;white-space:nowrap}
+.nt-t tr.meal td{color:var(--label-2);font-size:.6875rem;font-weight:600;padding-top:12px;border-top:0}
+.nt-t tr.sum td{font-weight:700;border-top:2px solid var(--sep)}
+.nt-t tr.tap{cursor:pointer}
+.nt-t tr.tap:active td{background:var(--press-fill)}
+.nt-t .est{color:var(--label-2)}
+
+/* 음식 찾기 결과, 끼니 칩 */
+.nt-hits{margin-top:8px;background:var(--surface-2)}
+.chips.nt-meals{margin:12px -4px 14px}
+
+/* 입력 칸 (신체 치수 시트의 .measure-* 위에) */
+.nt-text.field{background:var(--surface-2);height:47px;border-radius:var(--r)}
+textarea.nt-text.field{height:auto;min-height:47px;padding-top:12px;line-height:1.4;resize:vertical}
+select.nt-text.field{appearance:auto}
+.measure-input.nt-cap{width:96px;height:38px}
+.lrow .seg.nt-seg-s{flex:none;width:190px}
+
+/* 대화: 코치 화면의 말풍선·입력창을 페이지 안에 */
+.nt-chat{margin-top:22px}
+.nt-chat-hdr{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
+.nt-chat-hdr .chat-av{width:38px;height:38px;border-radius:99px;background:var(--acc);color:var(--on-acc);display:flex;align-items:center;justify-content:center;font-size:var(--fs-title3);flex:none}
+.nt-chat-hdr b{font-size:var(--fs-title3);font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.nt-chat-hdr .chat-st{font-size:var(--fs-footnote);color:var(--label-2);margin-top:2px}
+.nt-chat-hdr .chat-st.live{color:var(--acc-ink)}
+.nt-chat-hdr .grow{flex:1;min-width:0}
+.bub.nt-md{white-space:normal}
+.bub.nt-md p{margin:0 0 6px} .bub.nt-md p:last-child{margin:0}
+.bub.nt-md ul{margin:4px 0 6px}
+.msg-t a{color:inherit}
+.composer.nt-inline{position:static;z-index:auto;padding:14px 0 0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.composer.nt-inline .chips-row,.composer.nt-inline .composer-in{max-width:none}
+.send.nt-cam{background:var(--surface);color:var(--label)}
+.nt-pv{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:var(--fs-footnote);color:var(--label-2)}
+.nt-pv span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nt-pv img{width:52px;height:52px;object-fit:cover;border-radius:10px}
+
+/* 대화 안의 카드 */
+.card.nt-ccard{margin:8px 0 0;padding:12px 14px}
+.nt-ch{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs-footnote);color:var(--label-2);margin-bottom:6px}
+.nt-ccard .nt-scroll{margin:0 -14px;padding:0 14px}
+.nt-judg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:var(--fs-footnote)}
+.nt-check{margin-top:14px;padding:12px 14px;border-radius:var(--r);background:var(--surface-2)}
+.nt-flags{margin:8px 0 0;padding-inline-start:18px;font-size:var(--fs-footnote);line-height:1.5}
+
+/* 숫자 묶음, 목표 막대 */
+.nt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.nt-grid .k{font-size:var(--fs-caption);color:var(--label-2)}
+.nt-grid .v{font-size:var(--fs-callout);font-weight:600;margin-top:1px}
+.nt-bar{height:6px;border-radius:3px;background:var(--surface-3);overflow:hidden;margin-top:8px}
+.nt-bar i{display:block;height:100%;background:var(--acc)}
+.nt .lrow-t .tag{vertical-align:2px;margin-inline-start:2px}
+.nt .measure-input i{white-space:nowrap}
