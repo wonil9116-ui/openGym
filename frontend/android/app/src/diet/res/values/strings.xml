@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- 식단 탭이 들어간 빌드: 원래 openGym 옆에 따로 설치되니 이름도 따로. -->
+    <string name="app_name">openGym 식단</string>
+    <string name="title_activity_main">openGym 식단</string>
+</resources>

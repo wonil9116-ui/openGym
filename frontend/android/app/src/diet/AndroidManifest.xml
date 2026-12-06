@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 식단 빌드 (app/build.gradle, flavour "diet"): F-Droid 빌드와 같이 Google Play 서비스가 없다.
+     The Wear OS watch link (WatchListenerService, src/gms) and the ML Kit scanner's model hint
+     are left out; the check-in scanner uses the WebView's camera instead (lib/scan.js). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service android:name=".WatchListenerService" tools:node="remove" />
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" tools:node="remove" />
+    </application>
+</manifest>

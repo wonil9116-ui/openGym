@@ -1,0 +1,35 @@
+# openGym 식단 (diet 브랜치)
+
+openGym v1.4.6에 **식단 탭**을 더한 개인 빌드예요. 원래 openGym 옆에 따로 설치돼요(앱 이름 "openGym 식단", 패키지 `ch.duartesantos.opengym.diet`).
+
+## 무엇이 들어 있나
+
+- **식단 탭** (아래 탭 줄의 사과 아이콘)
+  - 오늘: 영양 라벨(칼로리·단백질·지방·나트륨 판정), 7칸 표, Claude 대화창
+  - 기록: 날짜별 합계와 판정, 최근 7일 평균
+  - 몸: 체중 추세(집 체중계 보정, 추세 제외), 인바디 점검(기준·직전 대비, BIA 오차, 수분 변동), 목표
+  - 식품: 원/g, kcal/g 커트라인, 라벨 역산, 별칭
+  - 기준: 판정 숫자, 추가 지침, 매일 기본 포함, Claude 설정과 사용량, 기록 파일 가져오기·내보내기
+- 운동일 여부는 그날 openGym 운동 기록이나 계획된 루틴으로 자동으로 정해져요.
+- 체중은 openGym 체중 기록과 같은 기록이에요.
+
+기록은 모두 폰 안의 openGym 저장소(S.nutri)에 있고 openGym 자동 백업에도 같이 들어가요. 개인 기록은 이 저장소(GitHub)에 올리지 않아요.
+
+## 설치와 업데이트
+
+1. diet 브랜치에 커밋이 올라가면 GitHub Actions(`.github/workflows/diet-apk.yml`)가 APK를 만들어 [Releases](../../releases/latest)에 올려요.
+2. 폰에서 Releases의 `openGym-diet-…apk`를 받아 설치해요. 처음 한 번은 "출처를 알 수 없는 앱 설치"를 허용해야 해요.
+3. 새 버전은 그 위에 덮어 설치하면 돼요. 같은 키로 서명해서 기록이 그대로 남아요.
+
+서명 비밀번호는 저장소 Secret `DIET_KEYSTORE_PASSWORD`에 있어야 해요. 키 파일 `frontend/android/diet-release.p12`는 그 비밀번호로 잠겨 있어요.
+
+## Claude 대화창
+
+기준 탭 → Claude → API 키에 Anthropic API 키를 넣어요. 키는 폰의 보안 저장소에만 있고 백업·내보내기에는 들어가지 않아요. Max 구독의 월 API 크레딧은 claude.ai 설정 → 결제(Billing)에서 Console 조직을 연결하면 쓸 수 있어요.
+
+## 코드
+
+- `frontend/src/lib/nutri/calc.js`: 판정 규칙 (테스트: `calc.test.js`)
+- `frontend/src/lib/nutri/state.js`: 기록 다루기, 운동일, 체중, 인바디, 가져오기·내보내기 (테스트: `state.test.js`)
+- `frontend/src/lib/nutri/claude.js`: Messages API, 도구, 사용량
+- `frontend/src/views/Nutrition.jsx`, `frontend/src/components/NutriCards.jsx`: 화면
