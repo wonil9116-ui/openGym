@@ -105,6 +105,10 @@ function stableRules(S) {
 - 체중계 숫자는 body action "weight"(집 체중계는 device "home" — 인바디보다 ${St.scaleOffset}kg 높게 나와서 추세에선 빼고 계산). 여행 직후처럼 추세에서 뺄 날은 body action "trend_skip".
 - 체중은 openGym 체중 기록에 같이 들어가.
 
+[첨부 파일]
+- 사진·PDF·텍스트 파일이 문서로 올 수 있어. 인바디 결과지(사진·PDF)는 숫자를 읽어 body action "inbody"로, 영양성분 라벨은 food action "check"로.
+- 운동 기록 파일(CSV 등)은 import_workouts로 넣어: 파일의 열 이름(columns: date, exercise는 꼭, weight·reps·set 등은 있으면)과 운동 이름을 openGym 운동 목록의 영어 이름으로 바꾼 표(names)를 줘. 먼저 dry_run true로 읽히는지와 목록에 없는 이름(unmatched)을 보고, 고칠 수 있는 이름은 고친 뒤 dry_run 없이 다시 불러. 그러면 앱이 openGym 가져오기 화면을 여는데, 사용자가 그 화면에서 확인하고 '가져오기'를 눌러야 실제로 들어간다고 알려줘.
+
 [운동]
 - 운동은 openGym 운동 화면에서 기록하는 게 기본이고, 그날 기록은 아래 [이날 운동]과 history 도구로 읽어.
 - 사용자가 채팅으로 세트를 불러 주며 기록해 달라고 할 때만 workout 도구를 써. exercise는 openGym 운동 목록의 영어 이름(예: "barbell bench press", "lat pulldown", "dumbbell lateral raise")이나 id. problems와 후보가 돌아오면 저장되지 않은 거니 사용자에게 골라 달라고 해.
@@ -183,6 +187,12 @@ export const TOOL_DEFS = [
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['set', 'add_rule', 'remove_rule', 'defaults'] },
       path: { type: 'string', enum: RULE_PATHS }, value: { type: 'number' }, text: { type: 'string' }, index: { type: 'number' },
       items: { type: 'array', items: { type: 'object', properties: { food_id: { type: 'string' }, qty: { type: 'number' } }, required: ['food_id', 'qty'] } } }, required: ['action'] } },
+  { name: 'import_workouts', description: '첨부한 운동 기록 파일을 openGym 운동 기록으로 가져오기. 열 이름과 운동 이름 표를 주면 앱이 파일의 모든 줄을 바꿔 openGym 가져오기 화면을 연다(사용자가 확인해야 들어감). 결과로 읽힌 운동 횟수·세트, 날짜 범위, 목록에 없는 이름(unmatched)과 그 후보.',
+    input_schema: { type: 'object', properties: {
+      columns: { type: 'object', description: '파일의 열 이름(첫 줄 그대로)', properties: { date: { type: 'string' }, exercise: { type: 'string' }, weight: { type: 'string' }, reps: { type: 'string' }, set: { type: 'string', description: '세트 번호 열' }, workout: { type: 'string', description: '세션 이름 열' }, seconds: { type: 'string' }, distance: { type: 'string' }, rpe: { type: 'string' }, notes: { type: 'string' } }, required: ['date', 'exercise'] },
+      names: { type: 'object', description: '파일의 운동 이름 → openGym 운동 목록의 영어 이름 (예: {"벤치프레스": "barbell bench press"})', additionalProperties: { type: 'string' } },
+      unit: { type: 'string', enum: ['kg', 'lb'] },
+      dry_run: { type: 'boolean', description: 'true면 화면을 열지 않고 읽힌 결과만' } }, required: ['columns'] } },
   { name: 'history', description: '지난 기록 읽기. kind: days(식단 요약) · weights(체중과 추세) · inbody(인바디 목록) · workouts(openGym 운동 요약). from/to(YYYY-MM-DD)로 범위.',
     input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['days', 'weights', 'inbody', 'workouts'] }, from: { type: 'string' }, to: { type: 'string' } }, required: ['kind'] } },
   { name: 'note', description: '사용자가 남겨 달라는 메모(증상, 할 일 등)를 메모 목록에 저장.',
@@ -238,6 +248,10 @@ export async function runTool(name, x, ctx) {
   if (name === 'body') return bodyTool(x, ctx)
   if (name === 'workout') return workoutTool(x, ctx)
   if (name === 'rules') return rulesTool(x, ctx)
+  if (name === 'import_workouts') {
+    if (!ctx.importWorkouts) throw new Error('이 화면에서는 가져오기를 열 수 없어요')
+    return ctx.importWorkouts(x)
+  }
   if (name === 'history') return historyTool(x, ctx)
   if (name === 'note') {
     const text = String(x.text || '').slice(0, 500)
@@ -447,25 +461,33 @@ async function callApi(key, body, signal) {
  * opts: { key, S0, get, update, date, text, image, history: [{ role, content }], signal, status(text) }
  * → { text, cards, model, sources }
  */
-export async function ask({ key, get, update, date, text, image, history = [], signal, status }) {
+export async function ask({ key, get, update, date, text, image, attachment, importWorkouts, history = [], signal, status }) {
   const S = get(), St = nutriOf(S).settings
   if (!St) throw new ClaudeError('bad_request', '기준 데이터가 없어요. 기준 탭에서 기록 파일을 가져와 주세요.')
   const cap = Number(St.claudeDaily ?? 80)
   if (cap > 0 && messagesToday(S) >= cap) throw new ClaudeError('daily')
-  const model = pickModel(St.model, text, !!image)
+  const model = pickModel(St.model, text, !!image || !!attachment)
   const web = St.webSearch !== false
   const system = [
     { type: 'text', text: stableRules(S), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: liveContext(S, date) },
   ]
   const tools = [...TOOL_DEFS, ...(web ? [{ type: webSearchToolFor(model), name: 'web_search', max_uses: 3 }] : [])]
+  const doc = attachment && attachment.kind === 'pdf'
+    ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: attachment.data }, title: attachment.name }]
+    : attachment && attachment.kind === 'text'
+      ? [{ type: 'document', source: { type: 'text', media_type: 'text/plain', data: attachment.digest }, title: attachment.name }]
+      : []
   const userContent = [
     ...(image ? [{ type: 'image', source: { type: 'base64', media_type: image.media_type, data: image.data } }] : []),
-    { type: 'text', text: (text || '사진을 봐 줘') + (image ? '\n\n(사진 첨부: 영양성분 라벨이나 인바디 결과지일 수 있어요. 숫자를 정확히 읽어 주세요.)' : '') },
+    ...doc,
+    { type: 'text', text: (text || (attachment ? '이 파일 봐 줘' : '사진을 봐 줘'))
+      + (image ? '\n\n(사진 첨부: 영양성분 라벨이나 인바디 결과지일 수 있어요. 숫자를 정확히 읽어 주세요.)' : '')
+      + (attachment ? `\n\n(파일 첨부: ${attachment.name}${attachment.kind === 'text' ? `, ${attachment.lines}줄. 위 문서는 앞부분과 열별 값 목록이고, 전체는 앱이 갖고 있어 import_workouts가 모든 줄을 써.` : ''})` : '') },
   ]
   const messages = [...history, { role: 'user', content: userContent }]
   const effects = new Set()
-  const ctx = { get, update, date, effects, status }
+  const ctx = { get, update, date, effects, status, importWorkouts }
   const texts = [], sources = []
   let first = true
   try {
@@ -485,7 +507,7 @@ export async function ask({ key, get, update, date, text, image, history = [], s
     if (data.stop_reason !== 'tool_use') return { text: texts.join('\n\n').trim(), cards: buildCards(get(), effects), model, sources, truncated: data.stop_reason === 'max_tokens' }
     const results = []
     for (const b of blocks.filter(b => b.type === 'tool_use')) {
-      status && status({ edit_day: '식단 기록 중…', food: '식품 확인 중…', body: '몸 기록 중…', workout: '운동 기록 중…', history: '지난 기록 보는 중…', get_days: '지난 기록 보는 중…', note: '메모 중…', rules: '기준 바꾸는 중…' }[b.name] || '도구 쓰는 중…')
+      status && status({ edit_day: '식단 기록 중…', food: '식품 확인 중…', body: '몸 기록 중…', workout: '운동 기록 중…', history: '지난 기록 보는 중…', get_days: '지난 기록 보는 중…', note: '메모 중…', rules: '기준 바꾸는 중…', import_workouts: '운동 기록 파일 읽는 중…' }[b.name] || '도구 쓰는 중…')
       try {
         const out = await runTool(b.name, b.input, ctx)
         results.push({ type: 'tool_result', tool_use_id: b.id, content: typeof out === 'string' ? out : JSON.stringify(out) })

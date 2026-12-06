@@ -12,7 +12,11 @@ import DateField from '../components/DateField.jsx'
 import CardHead from '../components/CardHead.jsx'
 import ChatInput from '../components/ChatInput.jsx'
 import { Button, Segmented, SearchField, NumberField, Switch, TextField, Section, Row } from '../components/ui.jsx'
-import { confirmSheet } from '../sheets.jsx'
+import { confirmSheet, importFromApp } from '../sheets.jsx'
+import { parseImportFile } from '../lib/import-apps.js'
+import { choiceOpts } from '../lib/import-choices.js'
+import { freshChoices } from '../components/ImportChoices.jsx'
+import * as FL from '../lib/nutri/files.js'
 import { MOBILE, shareExport } from '../lib/mobile.js'
 import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
@@ -263,6 +267,17 @@ function useTabbarRoom(ref) {
   }, [ref])
 }
 
+/** Claude의 import_workouts: 붙인 파일 전체를 Strong 형식으로 바꿔 openGym 가져오기가 읽는지 보고, dry_run이 아니면 그 화면을 연다 */
+function importWorkoutsFrom(fileText, name, x) {
+  const conv = FL.convertWorkoutsCsv(fileText, { columns: x.columns, names: x.names || {}, unit: x.unit === 'lb' ? 'lb' : 'kg' })
+  const parsed = parseImportFile(conv.csv, choiceOpts(store().S, freshChoices()))
+  if (parsed.error) return { ok: false, error: parsed.error === 'unrecognised' ? '바꾼 파일을 openGym이 읽지 못했어요' : String(parsed.error) }
+  const res = { ok: true, rows: conv.rows, skipped_rows: conv.bad, names_mapped: conv.mapped, sessions: (parsed.workouts || []).length, sets: parsed.sets, from: parsed.from, to: parsed.to,
+    unmatched: (parsed.unmatchedNames || []).slice(0, 60), note: 'unmatched는 openGym 목록에 없어 사용자 운동으로 들어가는 이름 (가져오기 화면에서 목록 운동으로 고를 수도 있음)' }
+  if (!x.dry_run) { importFromApp(new File([conv.csv], String(name).replace(/\.[^.]+$/, '') + '-openGym.csv', { type: 'text/csv' })); res.opened = '가져오기 화면을 열었음: 사용자가 확인하고 가져오기를 눌러야 들어감' }
+  return res
+}
+
 export function DietAI() {
   const S = useStore(s => s.S)
   const nav = useNavigate()
@@ -275,45 +290,102 @@ export function DietAI() {
   return <Chat S={S} date={date} setDate={setDate} />
 }
 
+/** 붙인 파일을 읽어 무엇인지 가린다: 사진, PDF, openGym이 바로 읽는 운동 기록, 식단 기록 파일, 그 밖의 글 파일 */
+async function readAttachment(file) {
+  const kind = FL.fileKind(file)
+  if (kind === 'image') return { kind: 'image', file, name: file.name || '사진', url: URL.createObjectURL(file) }
+  if (kind === 'pdf') {
+    if (file.size > FL.MAX_PDF) throw new Error('PDF가 너무 커요 (20MB까지)')
+    return { kind: 'pdf', file, name: file.name, info: `PDF · ${fx(file.size / 1048576)}MB` }
+  }
+  if (kind !== 'text') throw new Error('사진, PDF, CSV·텍스트 파일만 붙일 수 있어요')
+  if (file.size > FL.MAX_TEXT) throw new Error('파일이 너무 커요 (3MB까지)')
+  const text = await FL.readText(file)
+  if (/^\s*\{/.test(text)) { try { const o = JSON.parse(text); if (o && o.kind === NS.EXPORT_KIND) return { kind: 'nutri', file, name: file.name, data: o, info: `식단 기록 파일 · 식단 ${(o.days || []).length}일 · 인바디 ${(o.inbody || []).length}회` } } catch { /* 그냥 글 파일 */ } }
+  let parsed = null
+  try { parsed = parseImportFile(text, choiceOpts(store().S, freshChoices())) } catch { parsed = null }
+  if (parsed && !parsed.error && ((parsed.workouts && parsed.workouts.length) || (parsed.bodyweight && parsed.bodyweight.length))) {
+    const n = parsed.kind === 'bodyweight' ? `체중 ${parsed.bodyweight.length}개` : `운동 ${parsed.workouts.length}회`
+    const lines = text.split(/\r?\n/).filter(l => l.trim()).length
+    return { kind: 'gym', file, name: file.name, text, lines, info: `${parsed.source || '운동 기록'} · ${n}${parsed.from ? ` · ${md(parsed.from)}~${md(parsed.to)}` : ''}` }
+  }
+  const lines = text.split(/\r?\n/).filter(l => l.trim()).length
+  return { kind: 'text', file, name: file.name, text, lines, digest: FL.digestText(file.name, text), info: `${lines.toLocaleString('ko-KR')}줄 · Claude가 읽어요` }
+}
+
 function Chat({ S, date, setDate }) {
   const msgs = AI.chatOf(S, date)
   const today = todayISO()
   const [text, setText] = useState('')
-  const [img, setImg] = useState(null)
+  const [att, setAtt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [work, setWork] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [key, setKey] = useState(undefined)
-  const ctl = useRef(null), photo = useRef(null), endRef = useRef(null), comp = useRef(null)
+  const ctl = useRef(null), photo = useRef(null), docs = useRef(null), endRef = useRef(null), comp = useRef(null)
   useTabbarRoom(comp)
   useEffect(() => { let on = true; AI.loadKey().then(k => { if (on) setKey(k) }); return () => { on = false } }, [])
-  useEffect(() => () => { if (img) URL.revokeObjectURL(img.url) }, [img])
-  const pickImg = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setImg({ file: f, url: URL.createObjectURL(f) }) }
+  useEffect(() => () => { if (att && att.url) URL.revokeObjectURL(att.url) }, [att])
+  const pick = async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''
+    if (!f) return
+    try { setAtt(await readAttachment(f)) } catch (err) { toast(err.message) }
+  }
+  const attachMenu = () => openSheet(close => <>
+    <h3>붙이기</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>운동 기록 CSV는 openGym 가져오기로 바로 들어가요. 다른 형식이면 Claude가 열을 맞춰 바꿔 줘요.</div>
+    <div className="sect-b">
+      <Row icon="camera" iconTint="var(--blue)" title="사진" subtitle="라벨, 인바디 결과지, 음식" accessory="chevron" onClick={() => { close(); photo.current && photo.current.click() }} />
+      <Row icon="folder" iconTint="var(--teal)" title="파일" subtitle="운동 기록 CSV, 인바디 PDF, 식단 기록 파일, 텍스트" accessory="chevron" onClick={() => { close(); docs.current && docs.current.click() }} />
+    </div>
+    <div style={{ height: 14 }} />
+    <Button variant="ghost" className="dim" onClick={close}>취소</Button>
+  </>)
 
+  const post = (add) => { const after = AI.chatOf(store().S, date); update(st => AI.putChat(st, date, [...after, ...add])) }
   const send = async (preset) => {
     if (busy) return
     const t = (typeof preset === 'string' ? preset : text).trim()
-    if (!t && !img) return
+    const a = typeof preset === 'string' ? null : att
+    if (!t && !a) return
+    const userMsg = { r: 'u', t: t || (a ? '' : ''), ts: Date.now(), ...(a ? (a.kind === 'image' ? { img: true } : { file: { name: a.name, info: a.info } }) : {}) }
+    // openGym이 바로 읽는 운동 기록이나 식단 기록 파일은 Claude 없이 처리 (API 사용 없음)
+    if (a && (a.kind === 'gym' || a.kind === 'nutri') && !t) {
+      post([userMsg])
+      setAtt(null); setText('')
+      if (a.kind === 'gym') {
+        importFromApp(a.file)
+        post([{ r: 'a', t: `**${a.info}** 파일이에요. openGym 가져오기 화면을 열었어요.\n- 운동 이름이 openGym 목록과 다르면 그 화면의 '확인하고 고르기'에서 맞출 수 있어요.\n- '가져오기'를 눌러야 운동 기록에 들어가요.`, ts: Date.now(), cards: [] }])
+      } else {
+        confirmSheet({ title: '식단 기록 파일을 가져올까요?', message: `${a.info}. 같은 날짜는 파일 쪽으로 바뀌어요.`, confirmText: '가져오기', onConfirm: () => {
+          let n = null; update(st => { n = NS.importNutri(st, a.data) })
+          post([{ r: 'a', t: `가져왔어요: 식품 ${n.foods} · 식단 ${n.days}일 · 인바디 ${n.inbody} · 체중 ${n.weights}`, ts: Date.now(), cards: [] }])
+        } })
+      }
+      return
+    }
     if (!key) { toast(AI.ERR_KO.no_key); return }
     const prior = AI.chatOf(store().S, date)
     const history = AI.historyFor(prior)
-    update(s => AI.putChat(s, date, [...prior, { r: 'u', t: t || '(사진)', ts: Date.now(), ...(img ? { img: true } : {}) }]))
-    const file = img && img.file
+    update(st => AI.putChat(st, date, [...prior, { ...userMsg, t: t || (a && a.kind === 'image' ? '(사진)' : '') }]))
     if (typeof preset !== 'string') setText('')
-    setImg(null); setExpanded(false); setBusy(true); setWork('')
+    setAtt(null); setExpanded(false); setBusy(true); setWork('')
     ctl.current = new AbortController()
     const add = []
     try {
-      const image = file ? await AI.prepareImage(file) : null
-      const out = await AI.ask({ key: key.key, get: () => store().S, update, date, text: t, image, history, signal: ctl.current.signal, status: x => setWork(String(x).slice(-140)) })
+      const image = a && a.kind === 'image' ? await AI.prepareImage(a.file) : null
+      const attachment = a && a.kind === 'pdf' ? { kind: 'pdf', name: a.name, data: await FL.readBase64(a.file) }
+        : a && (a.kind === 'text' || a.kind === 'gym' || a.kind === 'nutri') ? { kind: 'text', name: a.name, lines: a.lines, digest: a.digest || FL.digestText(a.name, await FL.readText(a.file)) } : null
+      const fileText = a && a.kind !== 'image' && a.kind !== 'pdf' ? (a.text || await FL.readText(a.file)) : null
+      const importWorkouts = fileText ? x => importWorkoutsFrom(fileText, a.name, x) : null
+      const out = await AI.ask({ key: key.key, get: () => store().S, update, date, text: t, image, attachment, importWorkouts, history, signal: ctl.current.signal, status: x => setWork(String(x).slice(-140)) })
       add.push({ r: 'a', t: (out.text || '기록했어요.') + (out.truncated ? '\n\n(답이 길어서 중간에 끊겼어요)' : ''), ts: Date.now(), cards: out.cards, ...(out.sources && out.sources.length ? { src: out.sources.slice(0, 5) } : {}) })
     } catch (e) {
       const code = e && e.code
       if (e && ((e.cards && e.cards.length) || e.partial)) add.push({ r: 'a', t: ((e.partial || '') + (code === 'cancelled' ? '\n(멈췄어요)' : '')) || '기록은 반영됐어요.', ts: Date.now(), cards: e.cards || [] })
-      if (code !== 'cancelled') add.push({ r: 'e', t: AI.ERR_KO[code] ? AI.ERR_KO[code] + (code === 'bad_request' && e.message ? ` (${String(e.message).slice(0, 160)})` : '') : '답을 받지 못했어요. 다시 보내 주세요.', ts: Date.now() })
+      if (code !== 'cancelled') add.push({ r: 'e', t: AI.ERR_KO[code] ? AI.ERR_KO[code] + (code === 'bad_request' && e.message ? ` (${String(e.message).slice(0, 160)})` : '') : (e && e.message && !e.code ? e.message : '답을 받지 못했어요. 다시 보내 주세요.'), ts: Date.now() })
     } finally {
-      const after = AI.chatOf(store().S, date)
-      update(s => AI.putChat(s, date, [...after, ...add]))
+      post(add)
       setBusy(false); ctl.current = null
     }
   }
@@ -334,9 +406,9 @@ function Chat({ S, date, setDate }) {
     </div>
     <div className="msgs">
       {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>식단 → 기준</b> 탭의 Claude에서 넣어 주세요.</div></div>}
-      {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">{date === today ? '오늘' : dateKo(date)} 기록을 말로 해 주세요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· 라벨이나 인바디 사진 올리기</div></div>}
+      {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">{date === today ? '오늘' : dateKo(date)} 기록을 말로 해 주세요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· + 버튼: 라벨·인바디 사진, 운동 기록 CSV, 인바디 PDF</div></div>}
       {msgs.map((m, i) => m.r === 'u'
-        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? <>{'\n'}<Icon name="camera" /> 사진</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
+        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? <>{m.t ? '\n' : ''}<Icon name="camera" /> 사진</> : null}{m.file ? <>{m.t ? '\n' : ''}<Icon name="folder" /> {m.file.name}{m.file.info ? <small className="nt-fi">{m.file.info}</small> : null}</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
         : m.r === 'e'
           ? <div key={i} className="msg coach"><div className="bub err">{m.t}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
           : <div key={i} className="msg coach" style={m.cards && m.cards.length ? full : undefined}>
@@ -356,13 +428,17 @@ function Chat({ S, date, setDate }) {
         {QUICK.map(([ic, label, q]) => <button key={label} className="qchip" onClick={() => send(q)}><Icon name={ic} />{label}</button>)}
       </div>}
       {busy && <div className="chips-row"><button className="qchip" onClick={() => ctl.current && ctl.current.abort()}><Icon name="stop" />멈추기</button></div>}
-      {img && <div className="nt-pv"><img src={img.url} alt="" /><span>{img.file.name}</span><button className="iconbtn" onClick={() => setImg(null)} aria-label="사진 빼기"><Icon name="xmark" /></button></div>}
+      {att && <div className="nt-pv">
+        {att.kind === 'image' ? <img src={att.url} alt="" /> : <span className="nt-pv-i"><Icon name={att.kind === 'pdf' ? 'note' : att.kind === 'gym' ? 'dumbbell' : att.kind === 'nutri' ? 'apple' : 'list'} /></span>}
+        <span className="nt-pv-t"><b>{att.name}</b>{att.info ? <small>{att.info}</small> : null}</span>
+        <button className="iconbtn" onClick={() => setAtt(null)} aria-label="붙인 것 빼기"><Icon name="xmark" /></button></div>}
       <div className={'composer-in' + (expanded ? ' tall' : '')}>
-        <input ref={photo} type="file" accept="image/*" hidden onChange={pickImg} />
-        <button className="send nt-cam" onClick={() => photo.current && photo.current.click()} disabled={!key || busy} aria-label="사진"><Icon name="camera" /></button>
-        <ChatInput value={text} onChange={setText} onSend={() => send()} placeholder={key ? `${date === today ? '오늘' : md(date)} 기록, 인바디, 질문…` : '키를 넣으면 대화할 수 있어요'}
-          disabled={!key || busy} maxLength={2000} expanded={expanded} setExpanded={setExpanded} />
-        <button className="send" onClick={() => send()} disabled={!key || busy || (!text.trim() && !img)} aria-label="보내기"><Icon name="arrowUp" /></button>
+        <input ref={photo} type="file" accept="image/*" hidden onChange={pick} />
+        <input ref={docs} type="file" accept=".csv,.tsv,.txt,.md,.json,.pdf,text/csv,text/plain,application/json,application/pdf" hidden onChange={pick} />
+        <button className="send nt-cam" onClick={attachMenu} disabled={busy} aria-label="사진이나 파일 붙이기"><Icon name="plus" /></button>
+        <ChatInput value={text} onChange={setText} onSend={() => send()} placeholder={att ? '보낼 말 (없어도 돼요)' : key ? `${date === today ? '오늘' : md(date)} 기록, 인바디, 질문…` : '키를 넣으면 대화할 수 있어요'}
+          disabled={(!key && !att) || busy} maxLength={2000} expanded={expanded} setExpanded={setExpanded} />
+        <button className="send" onClick={() => send()} disabled={busy || (!text.trim() && !att) || (!key && !(att && (att.kind === 'gym' || att.kind === 'nutri')))} aria-label="보내기"><Icon name="arrowUp" /></button>
       </div>
     </div>
   </div>
