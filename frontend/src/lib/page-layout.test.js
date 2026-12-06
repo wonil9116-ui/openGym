@@ -41,9 +41,11 @@ describe('page layout (Home and Stats, #1119)', () => {
     expect(moveCard(s, 'stats', 'muscles', -1)).toBe(true)
     const lifts = orderedCards(s, 'stats').filter(c => c.group === 'lifts').map(c => c.id)
     expect(lifts).toEqual(['muscles', 'progress', 'strength'])
-    // The More list sits last on purpose: it is the end of Body, or of Lifts with Body off.
-    const groups = orderedCards(s, 'stats').filter(c => c.id !== 'links').map(c => c.group)
-    expect(groups).toEqual([...groups].sort((a, b) => ['overview', 'body', 'lifts', 'effort'].indexOf(a) - ['overview', 'body', 'lifts', 'effort'].indexOf(b)))
+    // The parts in page order (fork: the big three before Lifts, the list of other pages last of all).
+    const parts = ['overview', 'body', 'big3', 'lifts', 'effort', 'more']
+    const groups = orderedCards(s, 'stats').map(c => c.group)
+    expect(groups).toEqual([...groups].sort((a, b) => parts.indexOf(a) - parts.indexOf(b)))
+    expect(groups.at(-1)).toBe('more')
   })
 
   it('a card that is new in a later version keeps its built-in place in a stored order', () => {
@@ -71,6 +73,7 @@ describe('page layout (Home and Stats, #1119)', () => {
 
   it('a part of Stats with every card hidden is gone, and reset brings everything back', () => {
     const s = {}
+    setCardState(s, 'stats', 'calendar', 'hidden')
     setCardState(s, 'stats', 'effort', 'hidden')
     expect(groupHidden(s, 'stats', 'effort')).toBe(false)
     setCardState(s, 'stats', 'time', 'hidden')

@@ -88,9 +88,10 @@ describe('Stats redesign: Overview', () => {
     expect(titles).toContain('Progress photos')
   })
 
-  it('puts the pages behind Stats in one grouped list of rows under Body', () => {
+  // Fork (owner 2026-12-07): the list is the last part of the page, no longer under Body.
+  it('puts the pages behind Stats in one grouped list of rows at the end of the page', () => {
     mount(Object.assign(clone(DEF), buildDemoState()))
-    const list = card('#stats-body [data-stats-links]')
+    const list = card('#stats-more [data-stats-links]')
     const titles = [...list.querySelectorAll('.lrow-t')].map(t => t.textContent)
     expect(titles.slice(0, 3)).toEqual(['Body measurements', 'Progress photos', 'Structural balance'])
     expect(titles).toContain('Your year')
@@ -105,7 +106,7 @@ describe('Stats redesign: Overview', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 10, 12))
     const years = [2021, 2022, 2023, 2024, 2025, 2026]
     mount(small({ workouts: years.map(y => done(`${y}-03-02`, 'chest', 3)) }))
-    const yearRows = [...card('#stats-body [data-stats-links]').querySelectorAll('.lrow')]
+    const yearRows = [...card('#stats-more [data-stats-links]').querySelectorAll('.lrow')]
       .filter(r => r.querySelector('.lrow-t')?.textContent === 'Your year')
     expect(yearRows).toHaveLength(years.length)
     expect(yearRows.map(r => r.textContent.replace('Your year', ''))).toEqual(['So far', '2025', '2024', '2023', '2022', '2021'])

@@ -470,7 +470,8 @@ function Shell() {
           including on the sign-in screen, when the server has just ended the session. */}
       <SyncBanner />
       {!noTabs && <TabBar onStart={startOrPreview} onPick={startPickerSheet} />}
-      {!noTabs && authed && <ScrollTopButton off={loc.pathname === '/workout'} path={loc.pathname} />}
+      {/* Not on the diet AI chat either (fork): it sits where the send button is, and a chat scrolls to its end on its own. */}
+      {!noTabs && authed && <ScrollTopButton off={loc.pathname === '/workout' || loc.pathname === '/ai'} path={loc.pathname} />}
       <RestTimer />
       {/* A circuit's clock, the whole screen (lib/circuit.js): opened from its card in the workout. */}
       <CircuitPlayer />

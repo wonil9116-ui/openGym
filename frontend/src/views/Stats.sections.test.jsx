@@ -35,21 +35,23 @@ describe('Stats sections (P5)', () => {
   it('groups the cards into parts with headings, the tour anchors inside them', () => {
     mount()
     const parts = index().map(b => b.textContent)
-    expect(parts.slice(0, 3)).toEqual(['Overview', 'Body', 'Lifts'])
+    // fork: the big three (this bench) has its part before Lifts
+    expect(parts.slice(0, 4)).toEqual(['Overview', 'Body', 'Big three', 'Lifts'])
     // every part but the first has its heading, and Effort is offered only when its part is there
     expect([...host.querySelectorAll('.stats-sect-h')].map(h => h.textContent)).toEqual(parts.slice(1))
     expect(!!host.querySelector('#stats-effort')).toBe(parts.includes('Effort'))
     expect(host.querySelector('#stats-overview [data-tour="stats-tiles"]')).toBeTruthy()
     expect(host.querySelector('#stats-lifts [data-tour="stats-records"]')).toBeTruthy()
-    expect(host.querySelector('#stats-body [data-tour="stats-measure"]')).toBeTruthy()
+    expect(host.querySelector('#stats-big3 [data-big3-total]')).toBeTruthy()
+    expect(host.querySelector('#stats-more [data-tour="stats-measure"]')).toBeTruthy()
   })
   it('a tap marks the part, scrolls to it and puts it in the address', () => {
     window.history.replaceState(null, '', '#/stats')
     mount()
     const into = vi.fn()
     host.querySelector('#stats-lifts').scrollIntoView = into
-    act(() => index()[2].click())
-    expect(index()[2].getAttribute('aria-pressed')).toBe('true')
+    act(() => index()[3].click())
+    expect(index()[3].getAttribute('aria-pressed')).toBe('true')
     expect(into).toHaveBeenCalled()
     expect(window.location.hash).toBe('#/stats?section=lifts')
     act(() => index()[0].click())

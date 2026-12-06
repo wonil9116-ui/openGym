@@ -13,7 +13,6 @@
 // module (Settings → Modules) a card belongs to: with it off the card is not offered at all.
 
 import { recapPeriod } from './recap-period.ts'
-import { isOn } from './modules.js'
 
 export const PAGES = {
   home: [
@@ -35,14 +34,20 @@ export const PAGES = {
     { id: 'activity', label: 'Activity', group: 'overview' },
     { id: 'recent', label: 'Recent workouts', group: 'overview' },
     { id: 'bodyweight', label: 'Body weight', group: 'body', needs: 'body' },
+    // Body fat and skeletal muscle from the InBody results in Diet (fork).
+    { id: 'bodycomp', label: 'Body composition', group: 'body', needs: 'diet' },
+    // The exercise progress card over squat, deadlift and bench only, with their total (fork).
+    { id: 'big3', label: 'Big three', group: 'big3' },
     { id: 'progress', label: 'Exercise progress', group: 'lifts' },
     { id: 'muscles', label: 'Sets per muscle', group: 'lifts' },
     { id: 'strength', label: 'Strength levels', group: 'lifts', needs: 'strength' },
+    // Effort and time by day, a month at a time (fork); the two charts under it start folded.
+    { id: 'calendar', label: 'Effort calendar', group: 'effort', needs: 'effort' },
     { id: 'effort', label: 'Effort', group: 'effort', needs: 'effort' },
     { id: 'time', label: 'Time per exercise', group: 'effort' },
-    // The list of pages behind Stats (Journal, Tools, …): under Body, or at the end of Lifts when
-    // the Body module is off. Its rows can be switched off one by one too (STATS_LINKS).
-    { id: 'links', label: 'More', group: S => (isOn(S, 'body') ? 'body' : 'lifts') },
+    // The list of pages behind Stats (Journal, Tools, …), at the very end of the page (fork, owner
+    // 2026-12-07). Its rows can be switched off one by one too (STATS_LINKS).
+    { id: 'links', label: 'Other pages', group: 'more' },
   ],
 }
 
@@ -69,7 +74,7 @@ export function setLinkShown(s, id, on) {
   s.statsLinksOff = on ? off : [...off, id]
 }
 
-export const GROUP_LABELS = { overview: 'Overview', body: 'Body', lifts: 'Lifts', effort: 'Effort' }
+export const GROUP_LABELS = { overview: 'Overview', body: 'Body', big3: 'Big three', lifts: 'Lifts', effort: 'Effort', more: 'Other pages' }
 
 const list = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : [])
 

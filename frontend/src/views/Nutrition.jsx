@@ -17,6 +17,7 @@ import { EXIDX } from '../lib/exercises.js'
 import { exerciseNameFor } from '../lib/i18n.js'
 import * as FL from '../lib/nutri/files.js'
 import * as WI from '../lib/nutri/workout-import.js'
+import * as SX from '../lib/nutri/stats-extra.js'
 import { MOBILE, shareExport } from '../lib/mobile.js'
 import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
@@ -510,6 +511,7 @@ function Days({ S, go }) {
         <div><div className="k">식비</div><div className="v">{f0(avg('cost'))}원</div></div>
       </div>
     </div>}
+    {N.settings && <KcalTraining S={S} />}
     <Section title="날짜별 기록">
       {!sums.length && <div className="chat-empty" style={{ padding: 14 }}>아직 기록한 날이 없어요.</div>}
       {sums.map(s => <Row key={s.date} title={<>{dateKo(s.date)} <span className="tag">{NS.TYPE_KO[s.type]}</span></>}
@@ -517,6 +519,56 @@ function Days({ S, go }) {
         value={s.J ? <span className="nt-marks">{['kcal', 'protein', 'fat', 'sodium'].map(k => <Mark key={k} s={s.J[k].s} />)}</span> : ''} accessory="chevron" onClick={() => go(s.date)} />)}
     </Section>
   </>
+}
+
+/**
+ * 운동량과 칼로리: 날짜마다 먹은 칼로리와 그날 유지선(기준 탭의 운동일·쉬는 날 값)의 차이, 그날 openGym
+ * 운동 볼륨. 새 추정 없이 정해 둔 유지선과 기록만 쓴다 (lib/nutri/stats-extra.js).
+ */
+function KcalTraining({ S }) {
+  const [days, setDays] = useState(14)
+  const today = todayISO()
+  const St = NS.nutriOf(S).settings
+  const rows = useMemo(() => SX.kcalVsTraining(S, days, today), [S, days, today])
+  const sum = SX.kcalVsTrainingSum(rows)
+  const diffs = rows.filter(r => r.diff != null).map(r => r.diff)
+  const all = diffs.length ? diffs.reduce((a, b) => a + b, 0) / diffs.length : null
+  const ref = St.volumeRef || null
+  const shown = rows.filter(r => r.eaten != null || r.vol > 0)
+  const maxDiff = Math.max(300, ...shown.map(r => Math.abs(r.diff || 0)))
+  const maxVol = Math.max(ref || 0, ...shown.map(r => r.vol))
+  const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + f0(Math.abs(v))
+  const maint = St.maint || {}
+  return <div className="card nt-kt" data-kcal-training>
+    <CardHead icon="flame" tint="var(--orange)" eyebrow="운동량과 칼로리"
+      title={all != null ? `유지선 대비 평균 ${sign(Math.round(all))}kcal` : '식단 기록이 더 필요해요'}
+      sub={`유지선은 기준 탭의 값: 운동일 ${f0(maint.workout)} · 쉬는 날 ${f0(maint.rest)}kcal`} />
+    <Segmented className="nt-kt-seg" value={days} onChange={setDays} options={[{ value: 7, label: '7일' }, { value: 14, label: '14일' }, { value: 28, label: '28일' }]} />
+    <div className="nt-grid nt-kt-sum n">
+      <div><div className="k">운동일 평균 차이</div><div className="v">{sum.workout != null ? sign(Math.round(sum.workout)) + 'kcal' : '–'}</div><div className="k">{sum.workoutDays}일</div></div>
+      <div><div className="k">쉬는 날 평균 차이</div><div className="v">{sum.rest != null ? sign(Math.round(sum.rest)) + 'kcal' : '–'}</div><div className="k">{sum.restDays}일</div></div>
+      <div><div className="k">운동한 날 평균 볼륨</div><div className="v">{sum.vol != null ? f0(sum.vol) + 'kg' : '–'}</div><div className="k">{ref && sum.vol != null ? `기준 ${f0(ref)}kg의 ${Math.round(sum.vol / ref * 100)}%` : `${sum.volDays}일`}</div></div>
+    </div>
+    {shown.length > 0 && <div className="nt-kt-rows">
+      <div className="nt-kt-row nt-kt-hd"><span /><span>먹은 칼로리 · 유지선과 차이</span><span>운동 볼륨</span></div>
+      {shown.map(r => <div key={r.date} className="nt-kt-row">
+        <span className="nt-kt-d n">{md(r.date)}<span className="tag">{NS.TYPE_KO[r.type]}</span></span>
+        <span className="nt-kt-c">
+          {r.diff != null ? <>
+            <span className="nt-kt-bar" aria-hidden="true"><i className={r.diff < 0 ? 'neg' : 'pos'}
+              style={{ width: `${Math.min(50, Math.abs(r.diff) / maxDiff * 50)}%`, [r.diff < 0 ? 'right' : 'left']: '50%' }} /></span>
+            <span className="n">{f0(r.eaten)} <b>{sign(r.diff)}</b></span></> : <span className="dim">식단 기록 없음</span>}
+        </span>
+        <span className="nt-kt-c">
+          {r.vol > 0 ? <>
+            <span className="nt-kt-bar vol" aria-hidden="true"><i style={{ width: `${r.vol / maxVol * 100}%` }} />
+              {ref && <em style={{ left: `${ref / maxVol * 100}%` }} />}</span>
+            <span className="n">{f0(r.vol)}kg</span></> : <span className="dim">운동 없음</span>}
+        </span>
+      </div>)}
+    </div>}
+    <div className="small dim nt-kt-note">차이 = 먹은 칼로리 − 그날 유지선. 운동일 유지선에는 웨이트로 쓰는 칼로리가 들어 있어요. 볼륨은 openGym 운동 기록에서 세트마다 무게×횟수를 더한 값이고, 세로선은 기준 볼륨({f0(ref)}kg)이에요.</div>
+  </div>
 }
 
 /* ================= 몸 ================= */

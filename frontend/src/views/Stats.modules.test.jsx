@@ -36,23 +36,24 @@ const kpis = () => [...host.querySelectorAll('.kpis .tile .l')].map(e => e.textC
 const links = () => [...host.querySelectorAll('[data-stats-links] .lrow-t')].map(e => e.textContent)
 
 describe('Stats follows the modules', () => {
-  it('Everything: Body and Effort in the index, the weight tile, the streak, the links under Body', () => {
+  // Fork: the big three (bench here) has its part before Lifts, and the links sit at the very end.
+  it('Everything: Body and Effort in the index, the weight tile, the streak, the links at the end', () => {
     mount(undefined)
-    expect(parts()).toEqual(['Overview', 'Body', 'Lifts', 'Effort'])
+    expect(parts()).toEqual(['Overview', 'Body', 'Big three', 'Lifts', 'Effort'])
     expect(kpis()).toContain('Weight 30d')
-    expect(host.querySelector('#stats-body [data-stats-links]')).toBeTruthy()
+    expect(host.querySelector('#stats-more [data-stats-links]')).toBeTruthy()
     expect(links()).toContain('Body measurements')
     expect(host.querySelector('.kpis.two')).toBeFalsy()
   })
 
-  it('Just training: no Body, no Effort, no streak; Structural balance moves to the end of Lifts', () => {
+  it('Just training: no Body, no Effort, no streak; the links keep their place at the end', () => {
     mount(presetModules('training'))
     // Effort stays in "Just training": the part is there
-    expect(parts()).toEqual(['Overview', 'Lifts', 'Effort'])
+    expect(parts()).toEqual(['Overview', 'Big three', 'Lifts', 'Effort'])
     expect(host.querySelector('#stats-body')).toBeFalsy()
     expect(kpis()).not.toContain('Weight 30d')
     expect(host.querySelector('.kpis.two')).toBeTruthy()
-    expect(host.querySelector('#stats-lifts [data-stats-links]')).toBeTruthy()
+    expect(host.querySelector('#stats-more [data-stats-links]')).toBeTruthy()
     expect(links()).toEqual(['Structural balance', 'Journal', 'Tools'])
   })
 

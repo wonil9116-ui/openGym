@@ -46,21 +46,25 @@ describe('Stats More list', () => {
     expect(links()).not.toContain('Tools')
     expect(links()).toContain('Structural balance')
   })
-  it('hides the whole list from Customize, and Body goes with it when its weight card is hidden too', () => {
+  it('hides the whole list from Customize, and Body goes when its own cards are hidden too', () => {
     const s = { workouts: [] }; setCardState(s, 'stats', 'links', 'hidden')
     mount({ layout: s.layout })
     expect(host.querySelector('[data-stats-links]')).toBeNull()
     expect(host.querySelector('#stats-body')).toBeTruthy()
-    setCardState(s, 'stats', 'bodyweight', 'hidden')
+    setCardState(s, 'stats', 'bodyweight', 'hidden'); setCardState(s, 'stats', 'bodycomp', 'hidden')
     act(() => root.unmount()); host.remove()
     mount({ layout: s.layout })
     expect(host.querySelector('#stats-body')).toBeNull()
     expect([...host.querySelectorAll('.stats-index .seg button')].map(b => b.textContent)).not.toContain('Body')
   })
-  it('the list moves to Lifts with the Body module off, and Customize files it there', () => {
+  // Fork (owner 2026-12-07): the list is the last thing on the page, with or without Body.
+  it('the list sits at the very end, with the Body module on or off, and Customize files it there', () => {
     const card = PAGES.stats.find(c => c.id === 'links')
-    expect(groupOf(card, {})).toBe('body')
-    expect(groupOf(card, { modules: { body: false } })).toBe('lifts')
+    expect(groupOf(card, {})).toBe('more')
+    expect(groupOf(card, { modules: { body: false } })).toBe('more')
+    mount()
+    expect(host.querySelector('#stats-more [data-stats-links]')).toBeTruthy()
+    expect([...host.querySelectorAll('.stats-sect')].at(-1).id).toBe('stats-more')
   })
   it('Reset brings every row back', () => {
     const s = {}; setLinkShown(s, 'journal', false)
