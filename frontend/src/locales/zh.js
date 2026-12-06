@@ -371,6 +371,8 @@ export default {
   'Resume': '继续',
   'Stats': '统计',
   'Exercises': '动作库',
+  'Diet': '饮食',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': '按肌肉',
   'Explore muscles': '探索肌肉',
   'Choose a muscle to see exercises that train it.': '选择一块肌肉以查看训练它的动作。',

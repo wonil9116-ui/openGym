@@ -367,6 +367,8 @@ export default {
   "Resume": "Genoptag",
   "Stats": "Statistik",
   "Exercises": "Øvelser",
+  "Diet": "Kost",
+  "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Efter muskel",
   "Explore muscles": "Udforsk muskler",
   "Choose a muscle to see exercises that train it.": "Vælg en muskel for at se øvelser, der træner den.",

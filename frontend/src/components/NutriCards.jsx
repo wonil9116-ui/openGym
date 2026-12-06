@@ -2,8 +2,9 @@
 // 카드 머리는 홈 카드와 같은 CardHead, 표시는 openGym의 .tag·.card를 쓴다.
 import { Fragment } from 'react'
 import CardHead from './CardHead.jsx'
+import Glyph from './Glyph.jsx'
 import * as C from '../lib/nutri/calc.js'
-import { MEAL_ORDER, TYPE_KO, SYM } from '../lib/nutri/state.js'
+import { MEAL_ORDER, TYPE_KO, MARK } from '../lib/nutri/state.js'
 
 export const f0 = x => x == null || isNaN(x) ? '?' : Math.round(x).toLocaleString('ko-KR')
 export const fx = (x, d = 1) => x == null || isNaN(x) ? '?' : (+(+x).toFixed(d)).toLocaleString('ko-KR', { maximumFractionDigits: d })
@@ -13,9 +14,17 @@ export const md = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : ''
 const plusQ = n => n ? <small> + ?</small> : null
 const tilde = n => n ? '~' : ''
 
+const MARK_KO = { ok: '통과', warn: '주의', bad: '넘음' }
+/** 판정 표시: openGym 아이콘(설정에서 이모지를 고르면 ✅⚠️❌). */
+export function Mark({ s }) {
+  const g = MARK[s]
+  return g ? <Glyph icon={g[0]} emoji={g[1]} className={'nt-mark ' + s} label={MARK_KO[s]} /> : null
+}
+export function SaltDot() { return <Glyph icon="dot" emoji="🔴" className="nt-mark bad" label="나트륨 많음" /> }
+
 export function Stat({ j, children }) {
   if (!j) return <span className="s mute">–</span>
-  return <span className={'s ' + j.s}>{SYM[j.s]} {children}</span>
+  return <span className={'s ' + j.s}><Mark s={j.s} /> {children}</span>
 }
 
 /** 하루 영양 라벨: 칼로리·단백질·지방·나트륨·탄수·식비 + 적자·커트라인 + 그날 운동. */
@@ -32,7 +41,7 @@ export function LabelCard({ s, D, St, date, workouts }) {
     <div className="nt-lrow"><b>탄수</b><span className="v">{tilde(s.est.c)}{fx(t.c)}{plusQ(s.unk.c)} <small>g · 목표 없음</small></span><span className="s mute" /></div>
     <div className="nt-lrow"><b>식비</b><span className="v">{f0(t.cost)}{plusQ(s.unk.cost)} <small>원{s.gift ? ' · 선물 ' + s.gift + '개' : ''}</small></span><span className="s mute" /></div>
     {(X || vol > 0) && <div className="nt-foot n">
-      {X && <span>적자 약 {f0(X.deficit)}kcal · 상한 {f0(X.cap)}의 {X.capPct}%{X.capPct > 100 ? ' ⚠️' : ''}</span>}
+      {X && <span>적자 약 {f0(X.deficit)}kcal · 상한 {f0(X.cap)}의 {X.capPct}%{X.capPct > 100 ? <> <Mark s="warn" /></> : null}</span>}
       {X && <span>기본 포함 뺀 평균 {X.cutAvg == null ? '–' : fx(X.cutAvg)} kcal/g (커트라인 {fx(X.cutline)})</span>}
       {vol > 0 && <span>운동 볼륨 {f0(vol)}kg · {sets}세트{St ? ` (기준 ${f0(St.volumeRef)}kg)` : ''}</span>}
     </div>}
@@ -100,7 +109,7 @@ export function InbodyCard({ a, bare }) {
     </table></div>
     {a.flags.length > 0 && <ul className="nt-flags">{a.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
     {D && <div className="small muted n" style={{ marginTop: 8 }}>이 값을 기준으로 삼으면: FMI {fx(D.fmi, 2)} · 단백질 하한 {D.pFloor}g · 지방 하한 {fx(D.fatFloor)}g · 적자 상한 {f0(D.cap)}kcal · 커트라인 {fx(D.cutline.rest)}/{fx(D.cutline.workout)}</div>}
-    {g && <div className="small n" style={{ marginTop: 4 }}>{g.key} 목표(체지방 {fx(g.fatGoal)}kg)까지 {g.left > 0 ? `${fx(g.left)}kg · 약 ${g.weeks[0]}~${g.weeks[1]}주 (${md(g.eta[0])}~${md(g.eta[1])}) · 목표 체중 약 ${fx(g.targetWeight)}kg` : '도달 ✅'}</div>}
+    {g && <div className="small n" style={{ marginTop: 4 }}>{g.key} 목표(체지방 {fx(g.fatGoal)}kg)까지 {g.left > 0 ? `${fx(g.left)}kg · 약 ${g.weeks[0]}~${g.weeks[1]}주 (${md(g.eta[0])}~${md(g.eta[1])}) · 목표 체중 약 ${fx(g.targetWeight)}kg` : <>도달 <Mark s="ok" /></>}</div>}
   </>
   if (bare) return body
   return <div className="card nt-ccard">
@@ -120,10 +129,10 @@ export function WorkoutCard({ w }) {
 export function FoodCheckCard({ x, plain }) {
   return <div className={plain ? 'nt-check' : 'card nt-ccard'}>
     <MiniHead left={`라벨 점검 · ${x.name || ''}`} right={`${fx(x.per)}${x.unit || ''} 기준`} />
-    <div className="small n">단백질 {fx(x.p)}g · 탄수 {fx(x.c)}g · 지방 {fx(x.f)}g · {f0(x.k)}kcal · 나트륨 {x.na == null ? '?' : f0(x.na)}mg{x.salty ? ' 🔴' : ''} · {x.price == null ? '가격 ?' : f0(x.price) + '원'}</div>
+    <div className="small n">단백질 {fx(x.p)}g · 탄수 {fx(x.c)}g · 지방 {fx(x.f)}g · {f0(x.k)}kcal · 나트륨 {x.na == null ? '?' : f0(x.na)}mg{x.salty ? <> <SaltDot /></> : null} · {x.price == null ? '가격 ?' : f0(x.price) + '원'}</div>
     <ul className="nt-flags">
       <li>역산 {x.label == null ? '불가' : `${f0(x.label)}kcal → 표기와 ${x.labelDiff > 0 ? '+' : ''}${x.labelDiff}% ${x.labelOk ? '(일치)' : '(불일치, 표기값으로 계산)'}`}</li>
-      <li>원/g {x.won == null ? '?' : f0(x.won)} · kcal/g {x.kpg == null ? '?' : fx(x.kpg)} → 쉬는 날 커트라인 {fx(x.cutRest)} {x.passRest ? '✅' : '❌'} · 운동일 {fx(x.cutWork)} {x.passWork ? '✅' : '❌'}</li>
+      <li>원/g {x.won == null ? '?' : f0(x.won)} · kcal/g {x.kpg == null ? '?' : fx(x.kpg)} → 쉬는 날 커트라인 {fx(x.cutRest)} <Mark s={x.passRest ? 'ok' : 'bad'} /> · 운동일 {fx(x.cutWork)} <Mark s={x.passWork ? 'ok' : 'bad'} /></li>
     </ul>
   </div>
 }

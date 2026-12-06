@@ -371,6 +371,8 @@ export default {
   'Resume': 'Seguir',
   'Stats': 'Progreso',
   'Exercises': 'Ejercicios',
+  'Diet': 'Dieta',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Por músculo',
   'Explore muscles': 'Explorar músculos',
   'Choose a muscle to see exercises that train it.': 'Elige un músculo para ver los ejercicios que lo entrenan.',

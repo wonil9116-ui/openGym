@@ -371,6 +371,8 @@ export default {
   'Resume': 'আবার শুরু',
   'Stats': 'স্ট্যাটস',
   'Exercises': 'ব্যায়াম',
+  'Diet': 'খাদ্য',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'পেশি অনুযায়ী',
   'Explore muscles': 'পেশি ঘুরে দেখুন',
   'Choose a muscle to see exercises that train it.': 'কোন পেশির ব্যায়াম দেখতে চান, সেটি বেছে নিন।',

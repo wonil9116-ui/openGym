@@ -60,6 +60,8 @@ export default {
   "Resume": "再開",
   "Stats": "統計",
   "Exercises": "種目",
+  "Diet": "食事",
+  "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "筋肉別",
   "Explore muscles": "筋肉から探す",
   "Choose a muscle to see exercises that train it.": "筋肉を選ぶと、その筋肉を鍛える種目が表示されます。",

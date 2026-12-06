@@ -371,6 +371,8 @@ export default {
   'Resume': 'जारी रखें',
   'Stats': 'आँकड़े',
   'Exercises': 'व्यायाम',
+  'Diet': 'आहार',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'मांसपेशी से',
   'Explore muscles': 'मांसपेशियाँ खोजें',
   'Choose a muscle to see exercises that train it.': 'उस मांसपेशी को प्रशिक्षित करने वाले व्यायाम देखने के लिए एक मांसपेशी चुनें।',

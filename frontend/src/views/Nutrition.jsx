@@ -17,7 +17,7 @@ import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
 import * as NS from '../lib/nutri/state.js'
 import * as AI from '../lib/nutri/claude.js'
-import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
+import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, Mark, SaltDot, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
 import './Nutrition.css'
 
 const store = () => useStore.getState()
@@ -277,7 +277,7 @@ function Chat({ S, date }) {
       {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>기준</b> 탭 → Claude에서 넣어 주세요. 키가 없어도 위 표에서 직접 기록할 수 있어요.</div></div>}
       {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">이렇게 말하면 돼요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· 라벨이나 인바디 사진 올리기</div></div>}
       {msgs.map((m, i) => m.r === 'u'
-        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? '\n📷 사진' : ''}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
+        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? <>{'\n'}<Icon name="camera" /> 사진</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
         : m.r === 'e'
           ? <div key={i} className="msg coach"><div className="bub err">{m.t}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
           : <div key={i} className="msg coach" style={m.cards && m.cards.length ? full : undefined}>
@@ -321,10 +321,10 @@ function Days({ S, go }) {
     {week.length > 0 && <div className="card">
       <CardHead icon="chartLine" tint="var(--blue)" eyebrow="최근 7일 평균" title={`기록 ${week.length}일`} />
       <div className="nt-grid n" style={{ marginTop: 12 }}>
-        <div><div className="k">칼로리</div><div className="v">{f0(avg('k'))}kcal</div><div className="k">✅ {okCount('kcal')}/{week.length}일</div></div>
-        <div><div className="k">단백질</div><div className="v">{fx(avg('p'))}g</div><div className="k">✅ {okCount('protein')}/{week.length}일</div></div>
-        <div><div className="k">지방</div><div className="v">{fx(avg('f'))}g</div><div className="k">✅ {okCount('fat')}/{week.length}일</div></div>
-        <div><div className="k">나트륨</div><div className="v">{f0(avg('na'))}mg</div><div className="k">✅ {okCount('sodium')}/{week.length}일</div></div>
+        <div><div className="k">칼로리</div><div className="v">{f0(avg('k'))}kcal</div><div className="k"><Mark s="ok" /> {okCount('kcal')}/{week.length}일</div></div>
+        <div><div className="k">단백질</div><div className="v">{fx(avg('p'))}g</div><div className="k"><Mark s="ok" /> {okCount('protein')}/{week.length}일</div></div>
+        <div><div className="k">지방</div><div className="v">{fx(avg('f'))}g</div><div className="k"><Mark s="ok" /> {okCount('fat')}/{week.length}일</div></div>
+        <div><div className="k">나트륨</div><div className="v">{f0(avg('na'))}mg</div><div className="k"><Mark s="ok" /> {okCount('sodium')}/{week.length}일</div></div>
         <div><div className="k">식비</div><div className="v">{f0(avg('cost'))}원</div></div>
       </div>
     </div>}
@@ -332,7 +332,7 @@ function Days({ S, go }) {
       {!sums.length && <div className="chat-empty" style={{ padding: 14 }}>아직 기록한 날이 없어요.</div>}
       {sums.map(s => <Row key={s.date} title={<>{dateKo(s.date)} <span className="tag">{NS.TYPE_KO[s.type]}</span></>}
         subtitle={`${f0(s.tot.k)}kcal · 단백질 ${fx(s.tot.p)}g · 지방 ${fx(s.tot.f)}g · 나트륨 ${f0(s.tot.na)}${s.unk.na ? '+?' : ''} · ${f0(s.tot.cost)}원`}
-        value={s.J ? ['kcal', 'protein', 'fat', 'sodium'].map(k => NS.SYM[s.J[k].s]).join('') : ''} accessory="chevron" onClick={() => go(s.date)} />)}
+        value={s.J ? <span className="nt-marks">{['kcal', 'protein', 'fat', 'sodium'].map(k => <Mark key={k} s={s.J[k].s} />)}</span> : ''} accessory="chevron" onClick={() => go(s.date)} />)}
     </Section>
   </>
 }
@@ -354,7 +354,7 @@ function Body({ S }) {
         title={t.lossWk != null ? `주 ${fx(Math.abs(t.lossWk), 2)}kg ${t.lossWk >= 0 ? '감소' : '증가'}` : '자료 부족'} sub={t.rule || undefined}
         action={<Button size="sm" icon="plus" onClick={() => openSheet(close => <WeightSheet close={close} />)}>기록</Button>} />
       {t.from && <div className="small muted n" style={{ marginTop: 8 }}>{md(t.from)}~{md(t.to)} · {t.n}개{t.widened ? ' (기간 안 자료가 적어 최근 6개)' : ''} · 집 체중계는 −{St.scaleOffset}kg 환산</div>}
-      {pts.length > 1 && <div className="chart" style={{ marginTop: 10 }}><LineChart points={pts} h={170} unit="kg" color="var(--teal)" ariaLabel="체중 추세" /></div>}
+      {pts.length > 1 && <div className="chart" style={{ marginTop: 10 }}><LineChart points={pts} h={170} unit="kg" color="var(--teal)" ariaLabel={'체중 추세'} /></div>}
     </div>
 
     <Section title="체중 기록 · openGym 체중과 같은 기록" footer="스위치를 끄면 그날은 추세 계산에서 빠져요 (여행·공백 직후 등).">
@@ -477,11 +477,11 @@ function Foods({ S }) {
     <div className="chips" style={{ margin: '8px -4px' }}>{CATS.map(c => <button key={c.v} className={'chip' + (cat === c.v ? ' on' : '')} onClick={() => setCat(c.v)}>{c.l}</button>)}</div>
     <Segmented value={sort} onChange={setSort} options={[{ value: 'name', label: '이름순' }, { value: 'won', label: '원/g' }, { value: 'kpg', label: 'kcal/g' }]} />
     <div style={{ height: 14 }} />
-    <Section title={`식품 ${list.length}개`} footer={`kcal/g는 단백질 1g당 칼로리예요. 쉬는 날 커트라인 ${D ? fx(D.cutline.rest) : '?'} 이하면 ✅. 🔴는 기본양 기준 나트륨 ${f0(St.sodium.caution)}mg 이상.`}>
+    <Section title={`식품 ${list.length}개`} footer={`kcal/g는 단백질 1g당 칼로리예요. 쉬는 날 커트라인 ${D ? fx(D.cutline.rest) : '?'} 이하면 초록 체크예요. 빨간 점은 기본양 기준 나트륨 ${f0(St.sodium.caution)}mg 이상이에요.`}>
       {!list.length && <div className="chat-empty" style={{ padding: 14 }}>없어요.</div>}
       {list.map(({ f, m }) => <Row key={f.id}
         title={<>{f.short || f.name}{f.gift && <> <span className="tag">선물</span></>}{f.est && f.est.length > 0 && <> <span className="tag">추정</span></>}</>}
-        subtitle={`${fx(f.per)}${f.unit} · 단백질 ${fx(f.p)}g · ${f0(f.k)}kcal · 나트륨 ${f.na == null ? '?' : f0(f.na)}mg${m.salty ? ' 🔴' : ''}${m.kpg != null ? ` · ${fx(m.kpg)} kcal/g ${m.pass ? '✅' : '❌'}` : ''}`}
+        subtitle={<>{`${fx(f.per)}${f.unit} · 단백질 ${fx(f.p)}g · ${f0(f.k)}kcal · 나트륨 ${f.na == null ? '?' : f0(f.na)}mg`}{m.salty ? <> <SaltDot /></> : null}{m.kpg != null ? <>{` · ${fx(m.kpg)} kcal/g `}<Mark s={m.pass ? 'ok' : 'bad'} /></> : null}</>}
         value={m.won != null ? f0(m.won) + '원/g' : f.gift ? '선물' : '가격 ?'} accessory="chevron"
         onClick={() => openSheet(close => <FoodSheet food={f} close={close} />)} />)}
     </Section>
@@ -570,7 +570,7 @@ const setP = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of 
 const SETTINGS = [
   ['칼로리', [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal'], ['maint.workout', '유지선 운동일', 'kcal'], ['maint.rest', '유지선 쉬는 날', 'kcal']]],
   ['단백질', [['protein.mult', '하한 = 제지방 ×', null], ['protein.top', '범위 위', 'g'], ['protein.upperMult', '근거 상한 = 제지방 ×', null], ['protein.estErr', '추정 오차 비율', null]]],
-  ['지방·나트륨', [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '🔴 기본양 기준', 'mg']]],
+  ['지방·나트륨', [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '나트륨 많음 표시 (기본양)', 'mg']]],
   ['적자·추세', [['deficitPerKgFat', '적자 상한 = 체지방 ×', null], ['kcalPerKgFat', '지방 1kg', 'kcal'], ['trend.days', '추세 기간', '일'], ['trend.low', '유지 하한', 'kg/주'], ['trend.high', '상향 기준', 'kg/주'], ['scaleOffset', '집 체중계 보정', 'kg']]],
   ['몸·기타', [['height', '키', 'cm'], ['fatStart', '시작 체지방', 'kg'], ['lossRate.0', '감량 속도 아래', 'kg/주'], ['lossRate.1', '감량 속도 위', 'kg/주'], ['volumeRef', '기준 볼륨', 'kg'], ['labelTol', '라벨 일치 허용 비율', null]]],
 ]
@@ -744,7 +744,7 @@ async function fetchTest(key) {
     const { nativeFetch } = await import('../lib/capacitor-fetch.js')
     const res = await nativeFetch(AI.API_URL, { method: 'POST', body: JSON.stringify({ model: AI.MODELS.haiku, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }),
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': AI.API_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' } })
-    if (res.ok) return '연결됐어요 ✅'
+    if (res.ok) return '연결됐어요. 대화창을 쓸 수 있어요.'
     const t = await res.text(); let m = ''; try { m = JSON.parse(t).error.message } catch { m = t.slice(0, 120) }
     if (res.status === 401) return '키가 맞지 않아요 (401)'
     if (/credit balance|credits/i.test(m)) return '크레딧이 없어요: ' + m.slice(0, 100)

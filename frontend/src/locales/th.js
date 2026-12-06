@@ -373,6 +373,8 @@ export default {
   'Resume': 'เล่นต่อ',
   'Stats': 'สถิติ',
   'Exercises': 'ท่าออกกำลังกาย',
+  'Diet': 'อาหาร',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'ตามกล้ามเนื้อ',
   'Explore muscles': 'สำรวจกล้ามเนื้อ',
   'Choose a muscle to see exercises that train it.': 'เลือกกล้ามเนื้อเพื่อดูท่าออกกำลังกายที่ฝึกกล้ามเนื้อนั้น',

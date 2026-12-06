@@ -371,6 +371,8 @@ export default {
   'Resume': 'Wznów',
   'Stats': 'Statystyki',
   'Exercises': 'Ćwiczenia',
+  'Diet': 'Dieta',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Według mięśnia',
   'Explore muscles': 'Poznaj mięśnie',
   'Choose a muscle to see exercises that train it.': 'Wybierz mięsień, aby zobaczyć ćwiczenia, które go angażują.',

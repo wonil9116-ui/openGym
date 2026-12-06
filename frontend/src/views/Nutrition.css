@@ -84,3 +84,5 @@ select.nt-text.field{appearance:auto}
 .nt-bar i{display:block;height:100%;background:var(--acc)}
 .nt .lrow-t .tag{vertical-align:2px;margin-inline-start:2px}
 .nt .measure-input i{white-space:nowrap}
+.nt-mark.ok{color:var(--green-ink)} .nt-mark.warn{color:var(--orange-ink)} .nt-mark.bad{color:var(--red-ink)}
+.nt-marks{display:inline-flex;gap:3px;font-size:1.0625rem}

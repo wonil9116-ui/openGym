@@ -358,6 +358,8 @@ export default {
   "Resume": "Tęsti",
   "Stats": "Statistika",
   "Exercises": "Pratimai",
+  "Diet": "Mityba",
+  "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Pagal raumenis",
   "Explore muscles": "Peržiūrėti raumenis",
   "Choose a muscle to see exercises that train it.": "Pasirinkite raumenį, kad pamatytumėte jį treniruojančius pratimus.",

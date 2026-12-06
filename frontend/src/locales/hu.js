@@ -373,6 +373,8 @@ export default {
   'Resume': 'Folytatás',
   'Stats': 'Statisztika',
   'Exercises': 'Gyakorlatok',
+  'Diet': 'Étrend',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Izom szerint',
   'Explore muscles': 'Izmok felfedezése',
   'Choose a muscle to see exercises that train it.': 'Válassz izmot, hogy lásd a gyakorlatokat, amelyek edzik.',

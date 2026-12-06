@@ -359,6 +359,8 @@ export default {
   "Resume": "ادامه",
   "Stats": "آمار",
   "Exercises": "تمرینات",
+  "Diet": "رژیم",
+  "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "History": "تاریخچه",
   "Settings": "تنظیمات",
   "Freestyle": "تمرین آزاد",

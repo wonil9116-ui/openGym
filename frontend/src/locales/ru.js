@@ -371,6 +371,8 @@ export default {
   'Resume': 'Продолжить',
   'Stats': 'Статистика',
   'Exercises': 'Упражнения',
+  'Diet': 'Питание',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'По мышцам',
   'Explore muscles': 'Изучить мышцы',
   'Choose a muscle to see exercises that train it.': 'Выберите мышцу, чтобы увидеть упражнения, которые её тренируют.',

@@ -371,6 +371,8 @@ export default {
   'Resume': 'Продовжити',
   'Stats': 'Статистика',
   'Exercises': 'Вправи',
+  'Diet': 'Харчування',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'History': 'Історія',
   'Settings': 'Налаштування',
   'Freestyle': 'Довільна',

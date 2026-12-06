@@ -358,6 +358,8 @@ export default {
   'Resume': 'Tiếp tục',
   'Stats': 'Thống kê',
   'Exercises': 'Bài tập',
+  'Diet': 'Ăn uống',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Theo nhóm cơ',
   'Explore muscles': 'Khám phá nhóm cơ',
   'Choose a muscle to see exercises that train it.': 'Chọn một nhóm cơ để xem các bài tập tương ứng.',

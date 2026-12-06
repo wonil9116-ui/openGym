@@ -372,6 +372,8 @@ export default {
   'Resume': 'Fortsätt',
   'Stats': 'Statistik',
   'Exercises': 'Övningar',
+  'Diet': 'Kost',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Per muskel',
   'Explore muscles': 'Utforska muskler',
   'Choose a muscle to see exercises that train it.': 'Välj en muskel för att se övningar som tränar den.',

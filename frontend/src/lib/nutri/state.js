@@ -20,6 +20,8 @@ export const MEALS = ['아침', '점심', '저녁', '간식', '야식', '기본'
 export const MEAL_ORDER = ['아침', '점심', '저녁', '간식', '야식', '기타', '기본']
 export const TYPE_KO = { workout: '운동일', rest: '쉬는 날' }
 export const SYM = { ok: '✅', warn: '⚠️', bad: '❌' }
+// 화면에서는 이모지 대신 openGym 아이콘(Glyph)으로: [아이콘, 설정 → 아이콘 → 이모지일 때의 이모지]
+export const MARK = { ok: ['checkCircle', '✅'], warn: ['warning', '⚠️'], bad: ['xmark', '❌'] }
 const LB = 0.45359237
 
 export const emptyNutri = () => ({ v: NUTRI_V, settings: null, foods: [], notes: {}, days: {}, inbody: [], wflags: {}, chat: {}, usage: {} })

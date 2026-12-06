@@ -370,6 +370,8 @@ export default {
   'Resume': '繼續',
   'Stats': '數據統計',
   'Exercises': '動作庫',
+  'Diet': '飲食',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': '依肌群',
   'Explore muscles': '探索肌群',
   'Choose a muscle to see exercises that train it.': '選擇肌群以查看相關的訓練動作。',

@@ -371,6 +371,8 @@ export default {
   "Resume": "Lanjutkan",
   "Stats": "Statistik",
   "Exercises": "Daftar Latihan",
+  "Diet": "Diet",
+  "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Berdasarkan otot",
   "Explore muscles": "Jelajahi otot",
   "Choose a muscle to see exercises that train it.": "Pilih otot untuk melihat latihan yang melatihnya.",

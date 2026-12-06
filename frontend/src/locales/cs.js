@@ -358,6 +358,8 @@ export default {
   'Resume': 'Pokračovat',
   'Stats': 'Statistiky',
   'Exercises': 'Cviky',
+  'Diet': 'Strava',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Podle svalu',
   'Explore muscles': 'Prozkoumat svaly',
   'Choose a muscle to see exercises that train it.': 'Vyber sval a uvidíš cviky, které ho posilují.',

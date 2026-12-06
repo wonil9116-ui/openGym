@@ -371,6 +371,8 @@ export default {
   'Resume': 'Devam et',
   'Stats': 'İstatistik',
   'Exercises': 'Egzersizler',
+  'Diet': 'Diyet',
+  'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Kasa göre',
   'Explore muscles': 'Kasları keşfet',
   'Choose a muscle to see exercises that train it.': 'Çalıştıran egzersizleri görmek için bir kas seçin.',
