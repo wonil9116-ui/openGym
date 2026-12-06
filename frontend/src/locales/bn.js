@@ -372,6 +372,7 @@ export default {
   'Stats': 'স্ট্যাটস',
   'Exercises': 'ব্যায়াম',
   'Diet': 'খাদ্য',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'পেশি অনুযায়ী',
   'Explore muscles': 'পেশি ঘুরে দেখুন',

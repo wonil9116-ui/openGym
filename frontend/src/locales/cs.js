@@ -359,6 +359,7 @@ export default {
   'Stats': 'Statistiky',
   'Exercises': 'Cviky',
   'Diet': 'Strava',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Podle svalu',
   'Explore muscles': 'Prozkoumat svaly',

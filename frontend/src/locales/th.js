@@ -374,6 +374,7 @@ export default {
   'Stats': 'สถิติ',
   'Exercises': 'ท่าออกกำลังกาย',
   'Diet': 'อาหาร',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'ตามกล้ามเนื้อ',
   'Explore muscles': 'สำรวจกล้ามเนื้อ',

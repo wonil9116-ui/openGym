@@ -49,24 +49,33 @@ select.nt-text.field{appearance:auto}
 .measure-input.nt-cap{width:96px;height:38px}
 .lrow .seg.nt-seg-s{flex:none;width:190px}
 
-/* 대화: 코치 화면의 말풍선·입력창을 페이지 안에 */
-.nt-chat{margin-top:22px}
-.nt-chat-hdr{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
-.nt-chat-hdr .chat-av{width:38px;height:38px;border-radius:99px;background:var(--acc);color:var(--on-acc);display:flex;align-items:center;justify-content:center;font-size:var(--fs-title3);flex:none}
-.nt-chat-hdr b{font-size:var(--fs-title3);font-weight:700;letter-spacing:-.02em;line-height:1.1}
-.nt-chat-hdr .chat-st{font-size:var(--fs-footnote);color:var(--label-2);margin-top:2px}
-.nt-chat-hdr .chat-st.live{color:var(--acc-ink)}
-.nt-chat-hdr .grow{flex:1;min-width:0}
+/* AI 탭: 코치 화면의 말풍선·입력창, 입력창은 탭 줄 바로 위에 */
+.nt-ai.chat{padding-bottom:calc(150px + var(--composer-extra,0px))}
+.nt-ai .chat-hdr .iconbtn[disabled]{opacity:.35}
+.composer.nt-fixed{bottom:var(--nt-tb, calc(80px + var(--sab)));padding-bottom:10px}
+:root[data-native-kb] .composer.nt-fixed{bottom:var(--native-kb)}
 .bub.nt-md{white-space:normal}
 .bub.nt-md p{margin:0 0 6px} .bub.nt-md p:last-child{margin:0}
 .bub.nt-md ul{margin:4px 0 6px}
 .msg-t a{color:inherit}
-.composer.nt-inline{position:static;z-index:auto;padding:14px 0 0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
-.composer.nt-inline .chips-row,.composer.nt-inline .composer-in{max-width:none}
 .send.nt-cam{background:var(--surface);color:var(--label)}
-.nt-pv{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:var(--fs-footnote);color:var(--label-2)}
+.nt-pv{display:flex;align-items:center;gap:10px;max-width:560px;margin:0 auto 10px;font-size:var(--fs-footnote);color:var(--label-2)}
 .nt-pv span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nt-pv img{width:52px;height:52px;object-fit:cover;border-radius:10px}
+
+/* 자동 계산 (읽기 전용): 채워진 입력 상자와 다르게 점선 테두리 안의 글자 */
+.nt-out{margin-top:14px;padding:12px 14px;border:1px dashed var(--sep);border-radius:var(--r)}
+.nt-out-h{display:flex;align-items:center;gap:6px;font-size:var(--fs-footnote);color:var(--label-2);margin-bottom:10px}
+.nt-out-h .icn{font-size:.875rem}
+.nt-out-t{margin-inline-start:auto;font-size:var(--fs-caption);color:var(--label-3)}
+.nt-out-g{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.nt-out-r{display:flex;flex-direction:column;min-width:0}
+.nt-out-r .k{font-size:var(--fs-caption);color:var(--label-2)}
+.nt-out-r .v{font-size:var(--fs-callout);font-weight:600;margin-top:1px}
+.nt-out-r .f{font-size:var(--fs-caption2);color:var(--label-3);margin-top:2px;line-height:1.35}
+.nt-out-card{margin-top:14px}
+.nt-out-n{font-size:var(--fs-caption);color:var(--label-2);margin-top:8px}
+.nt-out .nt-flags{margin-top:10px}
 
 /* 대화 안의 카드 */
 .card.nt-ccard{margin:8px 0 0;padding:12px 14px}

@@ -359,6 +359,7 @@ export default {
   'Stats': 'Thống kê',
   'Exercises': 'Bài tập',
   'Diet': 'Ăn uống',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Theo nhóm cơ',
   'Explore muscles': 'Khám phá nhóm cơ',

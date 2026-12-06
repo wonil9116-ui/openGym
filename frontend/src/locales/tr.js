@@ -372,6 +372,7 @@ export default {
   'Stats': 'İstatistik',
   'Exercises': 'Egzersizler',
   'Diet': 'Diyet',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Kasa göre',
   'Explore muscles': 'Kasları keşfet',

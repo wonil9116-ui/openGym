@@ -372,6 +372,7 @@ export default {
   'Stats': 'आँकड़े',
   'Exercises': 'व्यायाम',
   'Diet': 'आहार',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'मांसपेशी से',
   'Explore muscles': 'मांसपेशियाँ खोजें',

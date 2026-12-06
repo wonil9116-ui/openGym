@@ -2,7 +2,8 @@
 // 계산은 lib/nutri/calc.js, 데이터는 lib/nutri/state.js(S.nutri + openGym 운동·체중), Claude는 lib/nutri/claude.js.
 // 모양은 openGym 것을 그대로 쓴다: 카드 머리는 홈 카드의 CardHead, 목록은 설정 화면의 Section·Row,
 // 입력 칸은 신체 치수 기록 시트, 대화는 AI 코치 화면의 말풍선·입력창.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import Icon from '../components/Icon.jsx'
@@ -17,7 +18,7 @@ import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
 import * as NS from '../lib/nutri/state.js'
 import * as AI from '../lib/nutri/claude.js'
-import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, Mark, SaltDot, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
+import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, Mark, SaltDot, Computed, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
 import './Nutrition.css'
 
 const store = () => useStore.getState()
@@ -139,8 +140,19 @@ function Today({ S, date, setDate }) {
       <ItemsTable items={s.items} s={s} onTap={it => openSheet(close => <ItemSheet it={it} date={date} close={close} />)} />
       <AddFood S={S} date={date} />
     </div>
-    <Chat S={S} date={date} />
+    <AiLink date={date} />
   </>
+}
+
+/** 오늘 탭 아래: AI 탭으로 가는 줄과 그날 마지막 대화 한 줄 */
+function AiLink({ date }) {
+  const nav = useNavigate()
+  const S = useStore(st => st.S)
+  const last = AI.chatOf(S, date).filter(m => m.r === 'a').slice(-1)[0]
+  return <div className="sect-b" style={{ marginTop: 4 }}>
+    <Row icon="sparkles" iconTint="var(--acc)" title="AI에게 말로 기록하기" subtitle={last ? String(last.t).split('\n')[0].slice(0, 60) : '먹은 것, 라벨·인바디 사진, 질문'} accessory="chevron"
+      onClick={() => { memo.date = date; memo.at = Date.now(); nav('/ai') }} />
+  </div>
 }
 
 const guessMeal = date => {
@@ -153,9 +165,16 @@ function MealChips({ value, onChange }) {
   return <div className="chips fit nt-meals">{NS.MEALS.map(m => <button key={m} type="button" className={'chip' + (m === value ? ' on' : '')} onClick={() => onChange(m)}>{m}</button>)}</div>
 }
 
-function scaled(it, qty) {
-  const m = qty / (it.qty || 1)
-  return `단백질 ${it.p == null ? '?' : fx(it.p * m)}g · ${it.k == null ? '?' : f0(it.k * m)}kcal · 나트륨 ${it.na == null ? '?' : f0(it.na * m)}mg`
+/** 그 양으로 계산되는 영양값: 입력이 아니라 자동 계산이라 읽기 전용으로만 보여 준다 */
+function itemRows(it) {
+  const v = (k, d, u) => it[k] == null ? '?' : (d === 0 ? f0(it[k]) : fx(it[k])) + u
+  return [['단백질', v('p', 1, 'g')], ['칼로리', v('k', 0, 'kcal')], ['탄수', v('c', 1, 'g')], ['지방', v('f', 1, 'g')], ['나트륨', v('na', 0, 'mg')], ['식비', it.gift ? '선물' : it.cost == null ? '?' : f0(it.cost) + '원']]
+}
+function scaledItem(it, qty) {
+  const m = (qty || 0) / (it.qty || 1), o = { ...it }
+  for (const k of ['p', 'c', 'f']) if (it[k] != null) o[k] = C.r1(it[k] * m)
+  for (const k of ['k', 'na', 'cost']) if (it[k] != null) o[k] = Math.round(it[k] * m)
+  return o
 }
 
 function ItemSheet({ it, date, close }) {
@@ -163,9 +182,11 @@ function ItemSheet({ it, date, close }) {
   const [meal, setMeal] = useState(it.meal)
   return <>
     <h3>{it.name}</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · {scaled(it, qty || 0)}</div>
+    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · 양과 끼니만 고쳐요. 영양값은 양에 따라 자동으로 바뀌어요.</div>
     <div className="measure-form"><NumIn wide label="양" unit={it.unit || '개'} value={qty} onChange={setQty} /></div>
     <MealChips value={meal} onChange={setMeal} />
+    <Computed title="이 양의 영양값" rows={itemRows(scaledItem(it, qty))} />
+    <div style={{ height: 14 }} />
     <Button variant="primary" disabled={!(qty > 0)} onClick={() => { if (editDay(date, { change: [{ item_id: it.id, qty, meal }] })) close() }}>저장</Button>
     <div style={{ height: 8 }} />
     <Button variant="danger" onClick={() => { if (editDay(date, { remove: [it.id] })) close() }}>이 줄 빼기</Button>
@@ -209,30 +230,62 @@ function AddSheet({ hit, date, close }) {
   const it = C.makeItem(f, qty || 0, meal, 'x')
   return <>
     <h3>{f.short || f.name}</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · 단백질 {fx(it.p)}g · {f0(it.k)}kcal · 나트륨 {it.na == null ? '?' : f0(it.na)}mg · {f.gift ? '선물' : it.cost == null ? '가격 ?' : f0(it.cost) + '원'}</div>
-    <div className="measure-form"><NumIn wide label={f.per !== 1 ? `양 (영양값은 ${f.per}${f.unit} 기준)` : '양'} unit={f.unit} value={qty} onChange={setQty} /></div>
+    <div className="muted small" style={{ marginBottom: 12 }}>{dateKo(date)} · 먹은 양과 끼니를 골라 주세요.{f.per !== 1 ? ` 영양값은 ${f.per}${f.unit} 기준으로 계산해요.` : ''}</div>
+    <div className="measure-form"><NumIn wide label="양" unit={f.unit} value={qty} onChange={setQty} /></div>
     <MealChips value={meal} onChange={setMeal} />
+    <Computed title="이 양의 영양값" rows={itemRows(it)} />
+    <div style={{ height: 14 }} />
     <Button variant="primary" disabled={!(qty > 0)} onClick={() => { if (editDay(date, { add: [{ food_id: f.id, qty, meal }] })) close() }}>추가</Button>
     <div style={{ height: 8 }} />
     <Button variant="ghost" className="dim" onClick={close}>취소</Button>
   </>
 }
 
-/* ================= 대화 (AI 코치 화면과 같은 말풍선·입력창) ================= */
+/* ================= AI 탭 (AI 코치 화면과 같은 말풍선·입력창, 탭 줄은 그대로) ================= */
 
 const timeKo = ts => ts ? new Date(ts).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
-const QUICK = [['sparkles', '오늘 정리', '오늘 기록 정리해 줘'], ['chartLine', '최근 7일', '최근 7일 판정 어때?'], ['scale', '체중 추세', '체중 추세 점검해 줘']]
+const QUICK = [['sparkles', '오늘 정리', '오늘 기록 정리해 줘'], ['chartLine', '최근 7일', '최근 7일 판정 어때?'], ['scale', '체중 추세', '체중 추세 점검해 줘'], ['gauge', '인바디 점검', '최근 인바디 점검해 줘']]
 
-function Chat({ S, date }) {
+/** 아래 탭 줄 바로 위에 입력창을 두려고 탭 줄이 차지한 높이를 잰다 (넓은 화면에서는 떠 있는 탭 줄). */
+function useTabbarRoom(ref) {
+  useLayoutEffect(() => {
+    const fit = () => {
+      const bar = document.getElementById('tabbar'), el = ref.current
+      if (!el) return
+      const room = bar ? Math.max(0, Math.round(window.innerHeight - bar.getBoundingClientRect().top)) : 0
+      el.style.setProperty('--nt-tb', room + 'px')
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const t = setTimeout(fit, 300)
+    return () => { window.removeEventListener('resize', fit); clearTimeout(t) }
+  }, [ref])
+}
+
+export function DietAI() {
+  const S = useStore(s => s.S)
+  const nav = useNavigate()
+  const [date, setDate0] = useState(() => memo.date && Date.now() - memo.at < 6 * 3600e3 ? memo.date : todayISO())
+  const setDate = d => { memo.date = d; memo.at = Date.now(); setDate0(d) }
+  if (!NS.hasNutri(S)) return <div className="narrow nt">
+    <div className="hdr"><div><h1>AI</h1><div className="sub">식단 기록 도우미</div></div></div>
+    <div className="card"><CardHead icon="sparkles" tint="var(--acc)" eyebrow="처음 한 번" title="식단 탭에서 기록 파일을 먼저 가져와 주세요" sub="식품 목록과 판정 기준이 있어야 Claude가 기록할 수 있어요" action={<Button size="sm" onClick={() => nav('/diet')}>식단 탭</Button>} /></div>
+  </div>
+  return <Chat S={S} date={date} setDate={setDate} />
+}
+
+function Chat({ S, date, setDate }) {
   const msgs = AI.chatOf(S, date)
+  const today = todayISO()
   const [text, setText] = useState('')
   const [img, setImg] = useState(null)
   const [busy, setBusy] = useState(false)
   const [work, setWork] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [key, setKey] = useState(undefined)
-  const ctl = useRef(null), photo = useRef(null), endRef = useRef(null)
+  const ctl = useRef(null), photo = useRef(null), endRef = useRef(null), comp = useRef(null)
+  useTabbarRoom(comp)
   useEffect(() => { let on = true; AI.loadKey().then(k => { if (on) setKey(k) }); return () => { on = false } }, [])
   useEffect(() => () => { if (img) URL.revokeObjectURL(img.url) }, [img])
   const pickImg = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setImg({ file: f, url: URL.createObjectURL(f) }) }
@@ -265,17 +318,23 @@ function Chat({ S, date }) {
     }
   }
 
-  useEffect(() => { if (endRef.current && (busy || msgs.length)) endRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [msgs.length, busy])
+  useEffect(() => { if (endRef.current) endRef.current.scrollIntoView({ block: 'end', behavior: msgs.length > 1 ? 'smooth' : 'auto' }) }, [msgs.length, busy, date])
   const full = { maxWidth: '100%', width: '100%' }
+  const s = NS.summarizeDay(S, date, today)
 
-  return <div className="nt-chat">
-    <div className="nt-chat-hdr">
+  return <div className="narrow chat nt nt-ai">
+    <div className="chat-hdr">
       <div className="chat-av"><Icon name="sparkles" /></div>
-      <div className="grow"><b>Claude</b><div className={'chat-st' + (busy ? ' live' : '')}>{busy ? '생각하는 중…' : `${dateKo(date)} 대화 · 기록 도우미`}</div></div>
+      <div className="grow">
+        <h1>Claude</h1>
+        <div className={'chat-st' + (busy ? ' live' : '')}>{busy ? '생각하는 중…' : `${date === today ? '오늘' : md(date)} · ${f0(s.tot.k)}kcal · 단백질 ${fx(s.tot.p)}g`}</div>
+      </div>
+      <button className="iconbtn" onClick={() => setDate(C.addDays(date, -1))} aria-label="전날 대화"><Icon name="chevronLeft" /></button>
+      <button className="iconbtn" onClick={() => setDate(date === today ? today : C.addDays(date, 1))} disabled={date >= today} aria-label="다음날 대화"><Icon name="chevronRight" /></button>
     </div>
     <div className="msgs">
-      {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>기준</b> 탭 → Claude에서 넣어 주세요. 키가 없어도 위 표에서 직접 기록할 수 있어요.</div></div>}
-      {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">이렇게 말하면 돼요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· 라벨이나 인바디 사진 올리기</div></div>}
+      {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>식단 → 기준</b> 탭의 Claude에서 넣어 주세요.</div></div>}
+      {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">{date === today ? '오늘' : dateKo(date)} 기록을 말로 해 주세요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· 라벨이나 인바디 사진 올리기</div></div>}
       {msgs.map((m, i) => m.r === 'u'
         ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? <>{'\n'}<Icon name="camera" /> 사진</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
         : m.r === 'e'
@@ -292,7 +351,7 @@ function Chat({ S, date }) {
       </div>}
       <div ref={endRef} />
     </div>
-    <div className="composer nt-inline">
+    <div className="composer nt-fixed" ref={comp}>
       {key && !busy && <div className="chips-row">
         {QUICK.map(([ic, label, q]) => <button key={label} className="qchip" onClick={() => send(q)}><Icon name={ic} />{label}</button>)}
       </div>}
@@ -301,7 +360,7 @@ function Chat({ S, date }) {
       <div className={'composer-in' + (expanded ? ' tall' : '')}>
         <input ref={photo} type="file" accept="image/*" hidden onChange={pickImg} />
         <button className="send nt-cam" onClick={() => photo.current && photo.current.click()} disabled={!key || busy} aria-label="사진"><Icon name="camera" /></button>
-        <ChatInput value={text} onChange={setText} onSend={() => send()} placeholder={key ? 'Claude에게 말하기…' : '키를 넣으면 대화할 수 있어요'}
+        <ChatInput value={text} onChange={setText} onSend={() => send()} placeholder={key ? `${date === today ? '오늘' : md(date)} 기록, 인바디, 질문…` : '키를 넣으면 대화할 수 있어요'}
           disabled={!key || busy} maxLength={2000} expanded={expanded} setExpanded={setExpanded} />
         <button className="send" onClick={() => send()} disabled={!key || busy || (!text.trim() && !img)} aria-label="보내기"><Icon name="arrowUp" /></button>
       </div>
@@ -412,49 +471,87 @@ function WeightSheet({ close }) {
   const [date, setDate] = useState(todayISO())
   const [kg, setKg] = useState(null)
   const [device, setDevice] = useState('home')
+  const St = NS.nutriOf(store().S).settings
+  const preview = useMemo(() => {
+    if (!(kg > 0)) return null
+    const pts = NS.weightPoints(store().S).filter(w => w.date !== date).concat([{ date, kg, device }])
+    return C.weightTrend(pts, St, todayISO())
+  }, [kg, device, date, St])
   const save = () => {
     if (!(kg > 0)) return
     update(s => { NS.addWeight(s, { date, kg, device }) })
-    const t = NS.trendOf(store().S)
-    toast(t.lossWk != null ? `기록했어요 · 추세 주 ${fx(t.lossWk, 2)}kg 감소` : '기록했어요')
+    toast('기록했어요')
     close()
   }
   return <>
     <h3>체중 기록</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>openGym 체중 기록에 같이 들어가요. 집 체중계 값은 추세에서 −{NS.nutriOf(store().S).settings.scaleOffset}kg로 환산해요.</div>
+    <div className="muted small" style={{ marginBottom: 12 }}>openGym 체중 기록에 같이 들어가요.</div>
     <label className="measure-date"><span>날짜</span><DateField value={date} max={todayISO()} onChange={setDate} label="날짜" /></label>
-    <div className="measure-form"><NumIn wide label="체중" unit="kg" value={kg} onChange={setKg} /></div>
+    <div className="measure-form"><NumIn wide label="체중계 숫자" unit="kg" value={kg} onChange={setKg} /></div>
     <div style={{ height: 12 }} />
     <Segmented value={device} onChange={setDevice} options={[{ value: 'home', label: '집 체중계' }, { value: 'inbody', label: '인바디' }]} />
+    <Computed rows={[
+      ['추세에 쓰는 값', kg > 0 ? (device === 'home' ? `${fx(kg - St.scaleOffset, 2)}kg` : `${fx(kg)}kg`) : '–', device === 'home' ? `집 체중계 −${St.scaleOffset}kg` : '인바디 값 그대로'],
+      ['넣으면 체중 추세', preview && preview.lossWk != null ? `주 ${fx(Math.abs(preview.lossWk), 2)}kg ${preview.lossWk >= 0 ? '감소' : '증가'}` : '–', preview && preview.rule ? preview.rule : null],
+    ]} />
     <SheetEnd onSave={save} disabled={!(kg > 0)} close={close} />
   </>
 }
+
+// 결과지에서 옮겨 적는 값 (제지방량·체지방률은 체중과 체지방량으로 자동 계산)
+const IB_INPUT = NS.IB_FIELDS.filter(([k]) => k !== 'ffm' && k !== 'pbf')
 
 function InbodySheet({ entry, close }) {
   const [date, setDate] = useState(entry ? entry.date : todayISO())
   const [cond, setCond] = useState(entry ? entry.cond : '오전·공복·운동 전')
   const [std, setStd] = useState(entry ? !!entry.std : true)
   const [note, setNote] = useState(entry ? entry.note || '' : '')
-  const [vals, setVals] = useState(() => ({ ...(entry ? entry.v : {}) }))
+  const [vals, setVals] = useState(() => {
+    const v = { ...(entry ? entry.v : {}) }
+    if (v.fat == null && v.pbf != null && v.weight != null) v.fat = C.r1(v.weight * v.pbf / 100)
+    delete v.ffm; delete v.pbf
+    return v
+  })
+  const S0 = store().S, St = NS.nutriOf(S0).settings
+  // 저장하면 이렇게 계산돼요: 제지방량, 체지방률, FMI, 공식 기초대사량, 기준·직전 대비와 점검 문구
+  const a = useMemo(() => {
+    if (!(vals.weight > 0)) return null
+    let v; try { v = NS.cleanInbodyValues(NS.inbodyInputs(vals)) } catch { return null }
+    const e = { date, cond, std, v }
+    const list = NS.nutriOf(S0).inbody.filter(i => i.date !== date).concat([e])
+    return C.analyzeInbody(e, list, St, C.foodMap(NS.nutriOf(S0).foods))
+  }, [vals, date, cond, std, S0, St])
+  const v = a && a.v
+  const h2 = (St.height / 100) ** 2
   const save = () => {
     try {
-      update(s => { NS.putInbody(s, { date, values: vals, condition: cond, standard: std, note }) })
+      update(s => { NS.putInbody(s, { date, values: NS.inbodyInputs(vals), condition: cond, standard: std, note }) })
       close()
       toast('인바디를 기록했어요. 몸 탭에서 점검 결과를 볼 수 있어요.')
     } catch (e) { toast(e.message) }
   }
   return <>
     <h3>{entry ? '인바디 고치기' : '인바디 기록'}</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>비교는 오전·공복·운동 전 조건끼리만 해요. 사진은 대화창에 올리면 Claude가 읽어서 넣어요.</div>
+    <div className="muted small" style={{ marginBottom: 12 }}>결과지 숫자를 옮겨 적어 주세요. 제지방량·체지방률과 점검 결과는 자동으로 계산돼요. 사진은 AI 탭에 올리면 Claude가 읽어서 넣어요.</div>
     <label className="measure-date"><span>날짜</span><DateField value={date} max={todayISO()} onChange={setDate} label="날짜" /></label>
     <div className="sect-b" style={{ marginBottom: 14 }}>
-      <Row title="기준 조건" subtitle="오전·공복·운동 전에 잰 값"><Switch checked={std} onChange={setStd} /></Row>
+      <Row title="기준 조건" subtitle="오전·공복·운동 전에 잰 값만 비교에 써요"><Switch checked={std} onChange={setStd} /></Row>
     </div>
     <div className="measure-form">
       <TextIn wide label="측정 조건" value={cond} onChange={setCond} />
-      {NS.IB_FIELDS.map(([k, n, u]) => <NumIn key={k} label={n} unit={u} value={vals[k]} onChange={x => setVals(v => ({ ...v, [k]: x }))} />)}
+      {IB_INPUT.map(([k, n, u]) => <NumIn key={k} label={n} unit={u} value={vals[k]} onChange={x => setVals(o => ({ ...o, [k]: x }))} />)}
       <TextIn wide label="메모" value={note} onChange={setNote} />
     </div>
+    <Computed rows={v ? [
+      ['제지방량', v.ffm != null ? `${fx(v.ffm)}kg` : '–', '체중 − 체지방량'],
+      ['체지방률', v.pbf != null ? `${fx(v.pbf)}%` : '–', '체지방량 ÷ 체중'],
+      ['FMI', v.fat != null ? fx(v.fat / h2, 2) : '–', `체지방량 ÷ 키(${St.height}cm)²`],
+      ['기초대사량 공식값', v.ffm != null ? `${f0(St.bmr.a + St.bmr.b * v.ffm)}kcal` : '–', v.bmr != null && v.ffm != null ? `결과지 ${f0(v.bmr)} · ${St.bmr.a}+${St.bmr.b}×제지방` : `${St.bmr.a}+${St.bmr.b}×제지방`],
+      a.vsBase && ['기준 대비 체지방', a.vsBase.d.fat != null ? `${C.sg(a.vsBase.d.fat)}kg` : '–', `기준 ${md(a.vsBase.date)}`],
+      a.vsBase && ['기준 대비 제지방', a.vsBase.d.ffm != null ? `${C.sg(a.vsBase.d.ffm)}kg` : '–', a.vsBase.d.water != null ? `체수분 ${C.sg(a.vsBase.d.water)}L` : null],
+    ] : [['결과', '체중을 넣으면 계산해요']]}>
+      {a && a.flags.length > 0 && <ul className="nt-flags">{a.flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+    </Computed>
     <SheetEnd onSave={save} disabled={!(vals.weight > 0)} close={close} />
   </>
 }
@@ -491,19 +588,23 @@ function Foods({ S }) {
   </>
 }
 
-const FOOD_NUM = [['per', '기준량', null], ['p', '단백질', 'g'], ['c', '탄수', 'g'], ['f', '지방', 'g'], ['k', '칼로리', 'kcal'], ['na', '나트륨', 'mg'], ['price', '가격 (기준량당)', '원'], ['dq', '기본 먹는 양', null]]
+const FOOD_NUM = [['per', '영양값 기준량', null], ['p', '단백질', 'g'], ['c', '탄수', 'g'], ['f', '지방', 'g'], ['k', '칼로리', 'kcal'], ['na', '나트륨', 'mg']]
 
 function FoodSheet({ food, close }) {
-  const S = useStore(s => s.S)
+  const S = useStore(st => st.S)
   const St = NS.nutriOf(S).settings, D = NS.derivedOf(S)
-  const [x, setX] = useState(() => food ? { ...food } : { name: '', unit: 'g', per: 100, cat: 'menu', p: null, c: null, f: null, k: null, na: null, price: null, dq: null, pack: '', note: '' })
+  // 가격은 산 값 그대로(구매 가격·구매 양)를 넣고, 기준량당 가격은 자동 계산
+  const [x, setX] = useState(() => food
+    ? { ...food, packPrice: food.packPrice ?? (food.price != null ? food.price : null), packQty: food.packQty ?? (food.price != null ? food.per : null) }
+    : { name: '', unit: 'g', per: 100, cat: 'menu', p: null, c: null, f: null, k: null, na: null, packPrice: null, packQty: null, dq: null, pack: '', note: '' })
   const set = (k, v) => setX(o => ({ ...o, [k]: v }))
-  const check = C.labelCheck({ ...x, name: x.name }, St, D)
+  const price = x.packPrice != null && x.packQty > 0 ? Math.round(x.packPrice / x.packQty * (x.per || 1)) : null
+  const check = C.labelCheck({ ...x, price }, St, D)
   const save = () => {
     if (!String(x.name || '').trim() || x.p == null || x.k == null) { toast('이름, 단백질, 칼로리는 꼭 넣어 주세요'); return }
     update(s => {
       const N = NS.draftNutri(s)
-      const clean = { ...x, name: String(x.name).trim(), short: String(x.short || x.name).trim(), per: x.per || 1, dq: x.dq || x.per || 1 }
+      const clean = { ...x, price, name: String(x.name).trim(), short: String(x.short || x.name).trim(), per: x.per || 1, dq: x.dq || x.per || 1 }
       if (food) N.foods = N.foods.map(f => f.id === food.id ? { ...f, ...clean } : f)
       else {
         let id = 'u' + Math.random().toString(36).slice(2, 8); while (N.foods.some(f => f.id === id)) id = 'u' + Math.random().toString(36).slice(2, 8)
@@ -514,17 +615,25 @@ function FoodSheet({ food, close }) {
   }
   return <>
     <h3>{food ? (food.short || food.name) : '새 식품'}</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>영양값은 기준량({fx(x.per)}{x.unit}) 기준이에요. 고쳐도 이미 기록한 날은 그대로예요.</div>
+    <div className="muted small" style={{ marginBottom: 12 }}>라벨 숫자와 산 가격을 넣어 주세요. 고쳐도 이미 기록한 날은 그대로예요.</div>
     <div className="measure-form">
       <TextIn wide label="이름" value={x.name} onChange={v => set('name', v)} />
       <TextIn label="단위" value={x.unit} onChange={v => set('unit', v)} placeholder="g, ml, 개, 팩" />
       <label className="measure-field"><span>분류</span><select className="field nt-text" value={x.cat} onChange={e => set('cat', e.target.value)}>{CATS.filter(c => c.v !== 'all' && c.v !== 'off').map(c => <option key={c.v} value={c.v}>{c.l}</option>)}</select></label>
       {FOOD_NUM.map(([k, n, u]) => <NumIn key={k} label={n} unit={u || x.unit} value={x[k]} onChange={v => set(k, v)} />)}
-      <TextIn wide label="구매 단위" value={x.pack || ''} onChange={v => set('pack', v)} placeholder="예: 1.2kg 13,000원" />
+      <NumIn label="구매 가격" unit="원" value={x.packPrice} onChange={v => set('packPrice', v)} />
+      <NumIn label="구매 양" unit={x.unit} value={x.packQty} onChange={v => set('packQty', v)} />
+      <NumIn wide label="평소 먹는 양" unit={x.unit} value={x.dq} onChange={v => set('dq', v)} />
       <TextIn wide label="메모" value={x.note || ''} onChange={v => set('note', v)} />
     </div>
     {food && <div className="sect-b" style={{ marginTop: 14 }}><Row title="안 씀" subtitle="목록과 찾기에서 숨겨요"><Switch checked={!!x.off} onChange={v => set('off', v)} /></Row></div>}
-    {x.p != null && x.k != null && <FoodCheckCard x={check} plain />}
+    <Computed rows={[
+      ['기준량당 가격', price != null ? `${f0(price)}원` : '–', price != null ? `구매 가격 ÷ 구매 양 × ${fx(x.per)}${x.unit}` : '구매 가격과 양을 넣으면 계산해요'],
+      ['원/g', check.won != null ? f0(check.won) : '–', '단백질 1g 값'],
+      ['kcal/g', check.kpg != null ? fx(check.kpg) : '–', D ? <>커트라인 쉬는 날 {fx(D.cutline.rest)} <Mark s={check.passRest ? 'ok' : 'bad'} /> · 운동일 {fx(D.cutline.workout)} <Mark s={check.passWork ? 'ok' : 'bad'} /></> : null],
+      ['라벨 역산', check.label != null ? `${f0(check.label)}kcal` : '–', check.labelDiff != null ? <>표기와 {check.labelDiff > 0 ? '+' : ''}{check.labelDiff}% {check.labelOk ? '일치' : '불일치, 표기값으로 계산'}</> : '단백질×4 + 탄수×4 + 지방×9'],
+      ['나트륨', check.salty ? <>많음 <SaltDot /></> : '보통', `평소 양 기준 ${f0(St.sodium.caution)}mg부터 많음`],
+    ]} />
     <SheetEnd onSave={save} close={close} />
   </>
 }
@@ -567,34 +676,43 @@ function AliasSheet({ close }) {
 
 const getP = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o)
 const setP = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) a = a[k] = Array.isArray(a[k]) ? [...a[k]] : { ...a[k] }; a[ks[ks.length - 1]] = v }
-const SETTINGS = [
-  ['칼로리', [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal'], ['maint.workout', '유지선 운동일', 'kcal'], ['maint.rest', '유지선 쉬는 날', 'kcal']]],
-  ['단백질', [['protein.mult', '하한 = 제지방 ×', null], ['protein.top', '범위 위', 'g'], ['protein.upperMult', '근거 상한 = 제지방 ×', null], ['protein.estErr', '추정 오차 비율', null]]],
-  ['지방·나트륨', [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '나트륨 많음 표시 (기본양)', 'mg']]],
-  ['적자·추세', [['deficitPerKgFat', '적자 상한 = 체지방 ×', null], ['kcalPerKgFat', '지방 1kg', 'kcal'], ['trend.days', '추세 기간', '일'], ['trend.low', '유지 하한', 'kg/주'], ['trend.high', '상향 기준', 'kg/주'], ['scaleOffset', '집 체중계 보정', 'kg']]],
-  ['몸·기타', [['height', '키', 'cm'], ['fatStart', '시작 체지방', 'kg'], ['lossRate.0', '감량 속도 아래', 'kg/주'], ['lossRate.1', '감량 속도 위', 'kg/주'], ['volumeRef', '기준 볼륨', 'kg'], ['labelTol', '라벨 일치 허용 비율', null]]],
+// 직접 정하는 값: 묶음마다 한 줄로 보이고, 눌러야 고치는 시트가 열린다 (계산값은 고칠 수 없음)
+const GROUPS = [
+  { id: 'kcal', icon: 'flame', tint: 'var(--orange)', title: '칼로리 목표', rows: [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal'], ['maint.workout', '유지선 운동일', 'kcal'], ['maint.rest', '유지선 쉬는 날', 'kcal']] },
+  { id: 'protein', icon: 'bolt', tint: 'var(--purple)', title: '단백질 규칙', rows: [['protein.mult', '하한 = 제지방 ×', null], ['protein.top', '범위 위', 'g'], ['protein.upperMult', '근거 상한 = 제지방 ×', null], ['protein.estErr', '추정 식품 오차 비율', null]] },
+  { id: 'fatna', icon: 'heart', tint: 'var(--red)', title: '지방·나트륨 규칙', rows: [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['fat.estErr', '지방 추정 오차 비율', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '나트륨 많음 표시 (평소 양)', 'mg']] },
+  { id: 'trend', icon: 'chartLine', tint: 'var(--teal)', title: '적자·체중 추세', rows: [['deficitPerKgFat', '적자 상한 = 체지방 ×', null], ['kcalPerKgFat', '지방 1kg', 'kcal'], ['trend.days', '추세 기간', '일'], ['trend.low', '유지 하한', 'kg/주'], ['trend.high', '상향 기준', 'kg/주'], ['scaleOffset', '집 체중계 보정', 'kg'], ['lossRate.0', '목표 계산 감량 속도 아래', 'kg/주'], ['lossRate.1', '목표 계산 감량 속도 위', 'kg/주']] },
+  { id: 'body', icon: 'person', tint: 'var(--blue)', title: '몸·기타', rows: [['height', '키', 'cm'], ['fatStart', '시작 체지방', 'kg'], ['volumeRef', '기준 운동 볼륨', 'kg'], ['bmr.a', '기초대사량 공식 상수', null], ['bmr.b', '기초대사량 공식 × 제지방', null], ['labelTol', '라벨 일치 허용 비율', null]] },
 ]
+const groupSummary = (St, g) => g.rows.slice(0, 4).map(([p, n, u]) => `${n.replace(/ = .*$/, '')} ${getP(St, p) ?? '?'}${u && !/kg\/주|일/.test(u) ? u : u ? ' ' + u : ''}`).join(' · ')
+
+/** 계산값: 기준 인바디와 직접 정한 값으로만 나온다. 화면에서는 읽기만. */
+function derivedRows(St, D, goal) {
+  if (!D) return [['기준 인바디', '없음', '몸 탭에서 인바디를 넣고 기준으로 삼아 주세요']]
+  return [
+    ['단백질 하한', `${D.pFloor}g`, `제지방 ${D.ffm} × ${St.protein.mult}`],
+    ['단백질 범위 · 근거 상한', `${D.pFloor}~${D.pTop}g · ${D.pUpper}g`, `상한 = 제지방 × ${St.protein.upperMult}`],
+    ['지방 하한', `${fx(D.fatFloor)}g`, `체중 ${D.weight} × ${St.fat.floorMult} (목표 ${D.fatTarget}g)`],
+    ['적자 상한', `${f0(D.cap)}kcal/일`, `체지방 ${D.fat} × ${St.deficitPerKgFat} · 주 ${fx(D.cap * 7 / St.kcalPerKgFat, 2)}kg`],
+    ['커트라인 (kcal/g)', `${fx(D.cutline.rest)} / ${fx(D.cutline.workout)}`, `(목표 − 기본 포함 ${D.def.k}kcal) ÷ (하한 − ${D.def.p}g), 쉬는 날 / 운동일`],
+    ['FMI · FFMI', `${fx(D.fmi, 2)} · ${fx(D.ffmi)}`, `체지방 ÷ 키(${St.height}cm)², FFMI는 키 보정`],
+    goal && ['목표 체중', `${fx(D.ffm + goal.fat)}kg`, `제지방 ${D.ffm} + ${goal.key} 목표 체지방 ${goal.fat}kg`],
+  ]
+}
 
 function Rules({ S }) {
   const N = NS.nutriOf(S), St = N.settings, D = NS.derivedOf(S), base = NS.baselineOf(S)
   const pick = useImport()
   return <>
     <div className="card">
-      <CardHead icon="target" tint="var(--green)" eyebrow={base ? `기준 인바디 ${dateKo(base.date)}` : '기준 인바디 없음'} title="지금의 기준"
-        sub={base ? `체중 ${base.v.weight} · 체지방 ${base.v.fat}kg · 제지방 ${base.v.ffm}kg` : '몸 탭에서 인바디를 넣고 기준으로 삼아 주세요'} />
-      {D && <div className="nt-grid n" style={{ marginTop: 12 }}>
-        <div><div className="k">단백질 하한 · 범위</div><div className="v">{D.pFloor}g · ~{D.pTop}g</div><div className="k">근거 상한 {D.pUpper}g</div></div>
-        <div><div className="k">지방 목표 · 하한</div><div className="v">{D.fatTarget}g · {fx(D.fatFloor)}g</div></div>
-        <div><div className="k">칼로리 목표</div><div className="v">{f0(St.kcal.workout)} / {f0(St.kcal.rest)}</div><div className="k">운동일 / 쉬는 날</div></div>
-        <div><div className="k">적자 상한</div><div className="v">{f0(D.cap)}kcal/일</div><div className="k">주 {fx(D.cap * 7 / St.kcalPerKgFat, 2)}kg 지방</div></div>
-        <div><div className="k">커트라인</div><div className="v">{fx(D.cutline.rest)} / {fx(D.cutline.workout)}</div><div className="k">kcal/g, 쉬는 날 / 운동일</div></div>
-        <div><div className="k">FMI · FFMI(보정)</div><div className="v">{fx(D.fmi, 2)} · {fx(D.ffmi)}</div></div>
-        <div><div className="k">나트륨 상한</div><div className="v">{f0(St.sodium.max)}mg</div></div>
-        <div><div className="k">유지선</div><div className="v">{f0(St.maint.workout)} / {f0(St.maint.rest)}</div></div>
-      </div>}
+      <CardHead icon="lock" tint="var(--grey)" eyebrow={base ? `기준 인바디 ${dateKo(base.date)} · 체중 ${base.v.weight} · 체지방 ${base.v.fat}kg · 제지방 ${base.v.ffm}kg` : '기준 인바디 없음'}
+        title="계산값" sub="기준 인바디와 아래 '직접 정하는 값'으로 자동 계산돼요. 여기서는 고칠 수 없어요." />
+      <div className="nt-out-g nt-out-card">{derivedRows(St, D, (St.goals || [])[0]).filter(Boolean).map(([k, v, f]) => <div key={k} className="nt-out-r"><span className="k">{k}</span><span className="v n">{v}</span>{f ? <span className="f">{f}</span> : null}</div>)}</div>
     </div>
+    <Section title="직접 정하는 값 · 눌러서 고쳐요" footer="기준을 바꾸면 지난 날을 포함해 모든 날이 새 기준으로 다시 판정돼요. 기준 인바디는 몸 탭에서 '기준으로 삼기'로 바꿔요.">
+      {GROUPS.map(g => <Row key={g.id} icon={g.icon} iconTint={g.tint} title={g.title} subtitle={groupSummary(St, g)} accessory="chevron" onClick={() => openSheet(close => <GroupSheet g={g} close={close} />)} />)}
+    </Section>
     <GuideSection S={S} />
-    <SettingsForm St={St} />
     <ClaudeSection S={S} />
     <NotesSection N={N} />
     <Section title="기록 파일" footer="내보낸 파일에는 식단·인바디·체중·식품·기준과 최근 120일 openGym 운동 요약이 들어 있어요. 구글 드라이브에 저장하면 Claude 채팅에서 바로 읽을 수 있어요. openGym 자동 백업에도 식단 기록이 같이 들어가요.">
@@ -602,6 +720,23 @@ function Rules({ S }) {
       <Row icon="download" iconTint="var(--green)" title="가져오기" subtitle="같은 날짜는 파일 쪽으로 바꿔요" accessory="chevron" onClick={pick.open} />
     </Section>
     {pick.input}
+  </>
+}
+
+function GroupSheet({ g, close }) {
+  const N0 = NS.nutriOf(store().S)
+  const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(N0.settings)))
+  const set = (p, v) => setDraft(d => { const o = JSON.parse(JSON.stringify(d)); setP(o, p, v); return o })
+  const ok = g.rows.every(([p]) => typeof getP(draft, p) === 'number' && isFinite(getP(draft, p)))
+  let D = null
+  try { D = ok ? C.derive(draft, C.baseline(N0.inbody), C.foodMap(N0.foods)) : null } catch { D = null }
+  const save = () => { if (!ok) return; update(s => { const N = NS.draftNutri(s); N.settings = draft }); close(); toast('기준을 바꿨어요. 모든 날이 새 기준으로 다시 판정돼요.') }
+  return <>
+    <h3>{g.title}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>여기 값만 직접 정해요. 아래 계산값은 바꾼 값으로 미리 보여 줘요.</div>
+    <div className="measure-form">{g.rows.map(([p, n, u]) => <NumIn key={p} label={n} unit={u} value={getP(draft, p)} onChange={v => set(p, v)} />)}</div>
+    <Computed title="바꾸면 이렇게 계산돼요" rows={ok ? derivedRows(draft, D, (draft.goals || [])[0]) : [['값', '빈 칸을 채워 주세요']]} />
+    <SheetEnd onSave={save} disabled={!ok} close={close} />
   </>
 }
 
@@ -662,23 +797,6 @@ function DefaultSheet({ close }) {
       <NumIn wide label="양" unit={fm[food] ? fm[food].unit : null} value={qty} onChange={setQty} />
     </div>
     <SheetEnd onSave={save} disabled={!food || !(qty > 0)} close={close} />
-  </>
-}
-
-function SettingsForm({ St }) {
-  const [draft, setDraft] = useState(null)
-  const cur = draft || St
-  const set = (p, v) => setDraft(d => { const o = JSON.parse(JSON.stringify(d || St)); setP(o, p, v); return o })
-  const save = () => { const next = draft; update(s => { const N = NS.draftNutri(s); N.settings = next }); setDraft(null); toast('기준을 저장했어요') }
-  return <>
-    {SETTINGS.map(([g, rows]) => <section key={g} className="sect">
-      <h2 className="sect-t">판정 기준 · {g}</h2>
-      <div className="card" style={{ marginBottom: 0 }}><div className="measure-form">{rows.map(([p, n, u]) => <NumIn key={p} label={n} unit={u} value={getP(cur, p)} onChange={v => set(p, v)} />)}</div></div>
-    </section>)}
-    {draft && <div className="row" style={{ gap: 8, marginBottom: 22 }}>
-      <Button variant="primary" onClick={save}>기준 저장</Button>
-      <Button variant="plain" className="dim" onClick={() => setDraft(null)}>되돌리기</Button>
-    </div>}
   </>
 }
 

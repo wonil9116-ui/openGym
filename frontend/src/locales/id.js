@@ -372,6 +372,7 @@ export default {
   "Stats": "Statistik",
   "Exercises": "Daftar Latihan",
   "Diet": "Diet",
+  "AI": "AI",
   "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Berdasarkan otot",
   "Explore muscles": "Jelajahi otot",

@@ -368,6 +368,7 @@ export default {
   "Stats": "Statistik",
   "Exercises": "Øvelser",
   "Diet": "Kost",
+  "AI": "AI",
   "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Efter muskel",
   "Explore muscles": "Udforsk muskler",

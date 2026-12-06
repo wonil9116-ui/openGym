@@ -61,6 +61,7 @@ export default {
   "Stats": "統計",
   "Exercises": "種目",
   "Diet": "食事",
+  "AI": "AI",
   "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "筋肉別",
   "Explore muscles": "筋肉から探す",

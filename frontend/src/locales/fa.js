@@ -360,6 +360,7 @@ export default {
   "Stats": "آمار",
   "Exercises": "تمرینات",
   "Diet": "رژیم",
+  "AI": "AI",
   "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "History": "تاریخچه",
   "Settings": "تنظیمات",

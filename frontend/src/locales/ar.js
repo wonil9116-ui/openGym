@@ -373,6 +373,7 @@ export default {
   'Stats': 'الإحصائيات',
   'Exercises': 'التمارين',
   'Diet': 'النظام الغذائي',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'History': 'السجل',
   'Settings': 'الإعدادات',

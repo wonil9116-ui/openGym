@@ -372,6 +372,7 @@ export default {
   'Stats': '통계',
   'Exercises': '운동',
   'Diet': '식단',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': '식단 기록, 인바디 점검, 대화로 기록해 주는 Claude.',
   'By muscle': '근육별',
   'Explore muscles': '근육 탐색',

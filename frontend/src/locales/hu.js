@@ -374,6 +374,7 @@ export default {
   'Stats': 'Statisztika',
   'Exercises': 'Gyakorlatok',
   'Diet': 'Étrend',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Izom szerint',
   'Explore muscles': 'Izmok felfedezése',

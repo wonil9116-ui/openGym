@@ -372,6 +372,7 @@ export default {
   'Stats': 'Stats',
   'Exercises': 'Exercices',
   'Diet': 'Repas',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'Par muscle',
   'Explore muscles': 'Explorer les muscles',

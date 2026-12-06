@@ -372,6 +372,7 @@ export default {
   'Stats': 'Статистика',
   'Exercises': 'Упражнения',
   'Diet': 'Питание',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': 'По мышцам',
   'Explore muscles': 'Изучить мышцы',

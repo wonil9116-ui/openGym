@@ -359,6 +359,7 @@ export default {
   "Stats": "Statistika",
   "Exercises": "Pratimai",
   "Diet": "Mityba",
+  "AI": "AI",
   "Meals, InBody checks and a Claude chat that logs them.": "Meals, InBody checks and a Claude chat that logs them.",
   "By muscle": "Pagal raumenis",
   "Explore muscles": "Peržiūrėti raumenis",

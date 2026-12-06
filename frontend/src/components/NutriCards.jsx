@@ -3,6 +3,7 @@
 import { Fragment } from 'react'
 import CardHead from './CardHead.jsx'
 import Glyph from './Glyph.jsx'
+import Icon from './Icon.jsx'
 import * as C from '../lib/nutri/calc.js'
 import { MEAL_ORDER, TYPE_KO, MARK } from '../lib/nutri/state.js'
 
@@ -21,6 +22,21 @@ export function Mark({ s }) {
   return g ? <Glyph icon={g[0]} emoji={g[1]} className={'nt-mark ' + s} label={MARK_KO[s]} /> : null
 }
 export function SaltDot() { return <Glyph icon="dot" emoji="🔴" className="nt-mark bad" label="나트륨 많음" /> }
+
+/**
+ * 자동 계산 값: 입력 칸(채워진 상자)과 다르게, 점선 테두리 안의 읽기 전용 글자로 보여 준다.
+ * rows: [[이름, 값, 풀이?]] (false는 건너뜀)
+ */
+export function Computed({ title = '자동 계산', rows, note, children }) {
+  return <div className="nt-out" role="group" aria-label={title}>
+    <div className="nt-out-h"><Icon name="lock" /><span>{title}</span><span className="nt-out-t">고칠 수 없어요</span></div>
+    {rows && <div className="nt-out-g">{rows.filter(Boolean).map(([k, v, f]) => <div key={k} className="nt-out-r">
+      <span className="k">{k}</span><span className="v n">{v}</span>{f ? <span className="f">{f}</span> : null}
+    </div>)}</div>}
+    {children}
+    {note ? <div className="nt-out-n">{note}</div> : null}
+  </div>
+}
 
 export function Stat({ j, children }) {
   if (!j) return <span className="s mute">–</span>

@@ -201,6 +201,9 @@ export function cleanInbodyValues(values) {
   if (v.pbf == null && v.fat != null) v.pbf = C.r1(v.fat / v.weight * 100)
   return v
 }
+/** 화면에서 넣은 인바디 값: 제지방량·체지방률은 입력이 아니라 계산값이라 빼고 넘긴다 (체중·체지방량으로 다시 계산). */
+export function inbodyInputs(v) { const o = { ...(v || {}) }; delete o.ffm; delete o.pbf; return o }
+
 /** 인바디 하나 기록 (S 변경): 같은 날 것은 바꾸고, 체중 기록에도 인바디 체중으로 넣는다. */
 export function putInbody(s, { date, values, condition, standard, note }) {
   const N = draftNutri(s)

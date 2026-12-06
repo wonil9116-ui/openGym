@@ -372,6 +372,7 @@ export default {
   'Stats': '统计',
   'Exercises': '动作库',
   'Diet': '饮食',
+  'AI': 'AI',
   'Meals, InBody checks and a Claude chat that logs them.': 'Meals, InBody checks and a Claude chat that logs them.',
   'By muscle': '按肌肉',
   'Explore muscles': '探索肌肉',
