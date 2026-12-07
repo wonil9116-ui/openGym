@@ -490,7 +490,7 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
   const cap = Number(St.claudeDaily ?? 80)
   if (cap > 0 && messagesToday(S) >= cap) throw new ClaudeError('daily')
   const seen = history.some(h => Array.isArray(h.content) && h.content.some(b => b && b.type === 'image'))
-  const model = pickModel(St.model, text, !!image || !!attachment || seen)
+  const model = pickModel(St.model, text, (Array.isArray(image) ? image.length > 0 : !!image) || !!attachment || seen)
   const web = St.webSearch !== false
   const system = [
     { type: 'text', text: stableRules(S), cache_control: { type: 'ephemeral' } },
@@ -502,11 +502,13 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
     : attachment && attachment.kind === 'text'
       ? [{ type: 'document', source: { type: 'text', media_type: 'text/plain', data: attachment.digest }, title: attachment.name }]
       : []
+  // image: 사진 한 장 { media_type, data } 또는 긴 사진을 나눈 조각들 [..]
+  const imgs = !image ? [] : Array.isArray(image) ? image : [image]
   const userContent = [
-    ...(image ? [{ type: 'image', source: { type: 'base64', media_type: image.media_type, data: image.data } }] : []),
+    ...imgs.map(imageBlock),
     ...doc,
     { type: 'text', text: (text || (attachment ? '이 파일 봐 줘' : '사진을 봐 줘'))
-      + (image ? '\n\n(사진 첨부: 영양성분 라벨이나 인바디 결과지일 수 있어요. 숫자를 정확히 읽어 주세요.)' : '')
+      + (imgs.length ? `\n\n(사진 첨부${imgs.length > 1 ? `: 세로로 긴 사진 한 장을 위에서부터 ${imgs.length}조각으로 나눠 보냄, 조각끼리 조금 겹치니 겹친 줄은 한 번만 세기` : ''}. 영양성분 라벨이나 인바디 결과지일 수 있어요. 숫자를 정확히 읽어 주세요.)` : '')
       + (attachment ? `\n\n(파일 첨부: ${attachment.name}${attachment.kind === 'text' ? `, ${attachment.lines}줄. 위 문서는 앞부분과 열별 값 목록이고, 전체는 앱이 갖고 있어 import_workouts가 모든 줄을 써.` : ''})` : '') },
   ]
   const messages = [...history, { role: 'user', content: userContent }]
@@ -552,16 +554,17 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
 
 const HIST = 12
 const blocksOf = c => (typeof c === 'string' ? [{ type: 'text', text: c }] : c)
+const imageBlock = im => ({ type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } })
 /**
- * 이 날짜 대화에서 API에 보낼 앞선 대화(최근 12개). 글자만 보내되, photos(사진 id → { media_type, data })에
+ * 이 날짜 대화에서 API에 보낼 앞선 대화(최근 12개). 글자만 보내되, photos(사진 id → 사진 한 장 또는 조각들)에
  * 있는 사진은 그 메시지에 다시 붙인다: 사진을 보낸 뒤 이어서 묻는 말에도 Claude가 사진을 본다.
  */
 export function historyFor(msgs, photos = null) {
   const hist = (msgs || []).filter(m => m.r === 'u' || m.r === 'a').slice(-HIST).map(m => {
     const text = (m.t || '').slice(0, 2000) || (m.img ? '(사진)' : '(빈 메시지)')
-    const img = m.r === 'u' && typeof m.img === 'string' && photos ? photos.get(m.img) : null
-    return { role: m.r === 'u' ? 'user' : 'assistant',
-      content: img ? [{ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } }, { type: 'text', text }] : text }
+    const got = m.r === 'u' && typeof m.img === 'string' && photos ? photos.get(m.img) : null
+    const imgs = !got ? [] : Array.isArray(got) ? got : [got]
+    return { role: m.r === 'u' ? 'user' : 'assistant', content: imgs.length ? [...imgs.map(imageBlock), { type: 'text', text }] : text }
   })
   while (hist.length && hist[0].role === 'assistant') hist.shift()
   // 같은 역할이 이어지면 합친다 (API는 번갈아 오기를 바란다)

@@ -345,15 +345,21 @@ export function DietAI() {
  */
 async function readAttachment(file, { photo = false } = {}) {
   const kind = FL.fileKind(file) || (photo ? 'image' : null)
-  if (kind === 'image') return { kind: 'image', file, name: '사진', info: [file.name, file.size ? `${fx(file.size / 1048576)}MB` : ''].filter(Boolean).join(' · '), url: URL.createObjectURL(file) }
+  // 사진·PDF는 고르자마자 읽어 둔다: 안드로이드에서는 고른 파일을 나중에(보낼 때) 다시 읽으면 실패할 때가 있다
+  if (kind === 'image') {
+    const copies = await PH.readPicked(file)
+    const n = copies.full.length
+    return { kind: 'image', copies, name: '사진', url: copies.thumb,
+      info: [file.name, file.size ? `${fx(file.size / 1048576)}MB` : '', n > 1 ? `긴 사진이라 ${n}조각으로 보내요` : ''].filter(Boolean).join(' · ') }
+  }
   if (kind === 'pdf') {
     if (file.size > FL.MAX_PDF) throw new Error('PDF가 너무 커요 (20MB까지)')
-    return { kind: 'pdf', file, name: file.name, info: `PDF · ${fx(file.size / 1048576)}MB` }
+    return { kind: 'pdf', name: file.name, data: await FL.readBase64(file), info: `PDF · ${fx(file.size / 1048576)}MB` }
   }
   if (kind !== 'text') throw new Error('사진, PDF, CSV·텍스트 파일만 붙일 수 있어요')
   if (file.size > FL.MAX_TEXT) throw new Error('파일이 너무 커요 (3MB까지)')
   const text = await FL.readText(file)
-  if (/^\s*\{/.test(text)) { try { const o = JSON.parse(text); if (o && o.kind === NS.EXPORT_KIND) return { kind: 'nutri', file, name: file.name, data: o, info: `식단 기록 파일 · 식단 ${(o.days || []).length}일 · 인바디 ${(o.inbody || []).length}회` } } catch { /* 그냥 글 파일 */ } }
+  if (/^\s*\{/.test(text)) { try { const o = JSON.parse(text); if (o && o.kind === NS.EXPORT_KIND) return { kind: 'nutri', file, name: file.name, text, data: o, info: `식단 기록 파일 · 식단 ${(o.days || []).length}일 · 인바디 ${(o.inbody || []).length}회` } } catch { /* 그냥 글 파일 */ } }
   const parsed = WI.readFile(store().S, text)
   if (parsed && ((parsed.workouts && parsed.workouts.length) || (parsed.bodyweight && parsed.bodyweight.length))) {
     const n = parsed.kind === 'bodyweight' ? `체중 ${parsed.bodyweight.length}개` : `운동 ${parsed.workouts.length}회`
@@ -373,16 +379,20 @@ function ChatPhoto({ id }) {
     if (typeof id === 'string' && !rec) PH.getPhoto(id).then(r => { if (on) setRec(r || false) })
     return () => { on = false }
   }, [id])
-  if (typeof id !== 'string' || rec === false) return <span className="nt-ph-miss"><Icon name="camera" /> 사진 (이 폰에 없음)</span>
+  // id가 true인 것은 사진을 저장하기 전(diet-8 앞) 메시지
+  if (typeof id !== 'string') return <span className="nt-ph-miss"><Icon name="camera" /> 사진</span>
+  if (rec === false) return <span className="nt-ph-miss"><Icon name="camera" /> 사진 (이 폰에 없음)</span>
   if (!rec) return <span className="nt-ph nt-ph-wait" aria-label="사진 불러오는 중" />
   return <button type="button" className="nt-ph" aria-label="보낸 사진 크게 보기" onClick={() => openSheet(close => <PhotoSheet rec={rec} close={close} />)}><img src={rec.thumb} alt="보낸 사진" /></button>
 }
 function PhotoSheet({ rec, close }) {
-  const src = rec.full ? `data:${rec.full.media_type};base64,${rec.full.data}` : rec.thumb
+  const full = PH.fullOf(rec)
+  const src = rec.view || (full.length === 1 ? `data:${full[0].media_type};base64,${full[0].data}` : rec.thumb)
   return <>
     <h3>보낸 사진</h3>
     <img className="nt-ph-big" src={src} alt="보낸 사진" />
-    {!rec.full && <div className="muted small" style={{ marginTop: 8 }}>하루가 지난 사진은 작은 사본만 남아요.</div>}
+    {full.length > 1 && <div className="muted small" style={{ marginTop: 8 }}>긴 사진이라 Claude에게는 위에서부터 {full.length}조각으로 나눠 보냈어요.</div>}
+    {src === rec.thumb && <div className="muted small" style={{ marginTop: 8 }}>하루가 지난 사진은 작은 사본만 남아요.</div>}
     <div style={{ height: 14 }} />
     <Button variant="ghost" className="dim" onClick={close}>닫기</Button>
   </>
@@ -426,12 +436,10 @@ function Chat({ S, date, setDate }) {
     const a = typeof preset === 'string' ? null : att
     if (!t && !a) return
     if (a && a.kind === 'image' && !key) { toast(AI.ERR_KO.no_key); return }
-    // 사진은 먼저 열어 이 폰에 저장한다: 말풍선에 사진이 보이고, 이어서 묻는 말에도 다시 보낼 수 있게
+    // 고를 때 만든 사진 사본을 이 폰에 저장한다: 말풍선에 사진이 보이고, 이어서 묻는 말에도 다시 보낼 수 있게
     let shot = null
     if (a && a.kind === 'image') {
-      setBusy(true)
-      try { shot = await PH.savePhoto(a.file, date) } catch (e) { setBusy(false); toast((e && e.message) || '사진을 열지 못했어요'); return }
-      setBusy(false)
+      try { shot = await PH.storePhoto(a.copies, date) } catch (e) { toast((e && e.message) || '사진을 열지 못했어요'); return }
     }
     const userMsg = { r: 'u', t, ts: Date.now(), ...(shot ? { img: shot.id } : a ? { file: { name: a.name, info: a.info } } : {}) }
     // openGym이 바로 읽는 운동 기록이나 식단 기록 파일은 Claude 없이 처리 (API 사용 없음)
@@ -459,7 +467,7 @@ function Chat({ S, date, setDate }) {
     const prior = AI.chatOf(store().S, date)
     // 앞서 보낸 사진(최근 2장)은 다시 붙여 보낸다: "이거 몇 kcal야?"처럼 이어서 물어도 Claude가 사진을 본다
     const shots = new Map()
-    for (const id of AI.photoIdsFor(prior, 2)) { const r = await PH.getPhoto(id); if (r && r.full) shots.set(id, r.full) }
+    for (const id of AI.photoIdsFor(prior, 2)) { const full = PH.fullOf(await PH.getPhoto(id)); if (full.length) shots.set(id, full) }
     const history = AI.historyFor(prior, shots)
     update(st => AI.putChat(st, date, [...prior, userMsg]))
     if (typeof preset !== 'string') setText('')
@@ -468,8 +476,8 @@ function Chat({ S, date, setDate }) {
     const add = []
     try {
       const image = shot ? shot.full : null
-      const attachment = a && a.kind === 'pdf' ? { kind: 'pdf', name: a.name, data: await FL.readBase64(a.file) }
-        : a && (a.kind === 'text' || a.kind === 'gym' || a.kind === 'nutri') ? { kind: 'text', name: a.name, lines: a.lines, digest: a.digest || FL.digestText(a.name, await FL.readText(a.file)) } : null
+      const attachment = a && a.kind === 'pdf' ? { kind: 'pdf', name: a.name, data: a.data }
+        : a && (a.kind === 'text' || a.kind === 'gym' || a.kind === 'nutri') ? { kind: 'text', name: a.name, lines: a.lines, digest: a.digest || FL.digestText(a.name, a.text != null ? a.text : await FL.readText(a.file)) } : null
       const fileText = a && a.kind !== 'image' && a.kind !== 'pdf' ? (a.text || await FL.readText(a.file)) : null
       const importWorkouts = fileText ? x => importWorkoutsFrom(fileText, a.name, x) : null
       const out = await AI.ask({ key: key.key, get: () => store().S, update, date, text: t, image, attachment, importWorkouts, history, signal: ctl.current.signal, status: x => setWork(String(x).slice(-140)) })

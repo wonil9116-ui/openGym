@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { historyFor, photoIdsFor, chatPhotoIds } from './claude.js'
-import { putPhoto, getPhoto, peekPhoto, prunePhotos, newPhotoId } from './photos.js'
+import { putPhoto, getPhoto, peekPhoto, prunePhotos, newPhotoId, tilePlan, sniffType, fullOf, storePhoto, FULL_PX, TILE_AREA, MAX_TILES } from './photos.js'
 
 // 지어낸 대화: 사진 메시지에는 사진 id만 있고, 사진은 이 폰의 저장소에 있다.
 const msgs = [
@@ -42,5 +42,48 @@ describe('photos in the conversation', () => {
     await prunePhotos([a], '2026-03-02')
     expect(await getPhoto(a)).not.toBeNull()
     expect(await getPhoto(b)).toBeNull()
+  })
+})
+
+describe('tall screenshots', () => {
+  it('keeps an ordinary photo as one image', () => {
+    expect(tilePlan(4000, 3000)).toBeNull()
+    expect(tilePlan(800, 1200)).toBeNull()
+  })
+  it('splits a tall table into overlapping slices at full width, each small enough for Claude to read as is', () => {
+    const p = tilePlan(800, 2340)
+    expect(p.s).toBe(1)
+    expect(p.W).toBe(800)
+    expect(p.ys).toHaveLength(2)
+    expect(p.W * p.T).toBeLessThanOrEqual(TILE_AREA)
+    expect(p.ys[0]).toBe(0)
+    expect(p.ys[1] + p.T).toBe(2340)            // 끝까지 덮는다
+    expect(p.ys[0] + p.T - p.ys[1]).toBeGreaterThanOrEqual(48)   // 경계는 겹친다
+  })
+  it('scales a very long capture down until it fits in four slices', () => {
+    const p = tilePlan(1080, 8000)
+    expect(p.ys.length).toBeLessThanOrEqual(MAX_TILES)
+    expect(p.T).toBeLessThanOrEqual(FULL_PX)
+    expect(p.s).toBeLessThan(1)
+    const H = Math.round(8000 * p.s)
+    expect(p.ys[p.ys.length - 1] + p.T).toBe(H)
+    for (let i = 1; i < p.ys.length; i++) expect(p.ys[i - 1] + p.T).toBeGreaterThan(p.ys[i])
+  })
+  it('tells the formats the API takes from the first bytes', () => {
+    expect(sniffType([0xff, 0xd8, 0xff, 0xe0])).toBe('image/jpeg')
+    expect(sniffType([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])).toBe('image/png')
+    expect(sniffType([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])).toBe('image/webp')
+    expect(sniffType([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])).toBeNull()   // HEIC
+  })
+  it('sends every slice of an earlier tall photo again with a follow-up, and reads older one-image records', async () => {
+    const slices = [{ media_type: 'image/jpeg', data: 'A' }, { media_type: 'image/jpeg', data: 'B' }]
+    const h = historyFor([{ r: 'u', t: '', img: 'ph7' }, { r: 'a', t: '읽었어요' }], new Map([['ph7', slices]]))
+    expect(h[0].content.map(b => b.type)).toEqual(['image', 'image', 'text'])
+    expect(fullOf({ full: pic })).toEqual([pic])
+    expect(fullOf({ full: null, thumb: 'x' })).toEqual([])
+    const { id, full } = await storePhoto({ full: slices, thumb: 'data:image/jpeg;base64,t', view: 'data:image/jpeg;base64,v' }, '2026-03-01')
+    expect(full).toBe(slices)
+    expect((await getPhoto(id)).view).toBe('data:image/jpeg;base64,v')
+    await expect(storePhoto({ full: [] }, '2026-03-01')).rejects.toThrow()
   })
 })

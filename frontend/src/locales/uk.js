@@ -388,6 +388,8 @@ export default {
   "Training calendar": "Training calendar",
   "Squat, deadlift, bench": "Squat, deadlift, bench",
   "Swipe sideways for other months. The darker the day, the closer to failure its sets went.": "Swipe sideways for other months. The darker the day, the closer to failure its sets went.",
+  "Activity calendar": "Activity calendar",
+  "Swipe sideways for other months.": "Swipe sideways for other months.",
   "Effort over a period": "Effort over a period",
   "Other pages": "Other pages",
   "Effort calendar": "Effort calendar",

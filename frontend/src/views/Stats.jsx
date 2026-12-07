@@ -1246,8 +1246,8 @@ export default function Stats() {
       { id: 'cardio', node: workouts.length > 0 && <CardioWeekCard S={S} /> },
       { id: 'activity', node: <div className="card">
       <SeasonDeco spot="stats-heatmap" />
-      <h2>{t('Activity (last 12 months)')}</h2>
-      <Heatmap
+      <h2>{t('Activity calendar')}</h2>
+      <Heatmap calendar
         S={S.heatmapMetric === 'vol' ? S : logS}
         metric={S.heatmapMetric === 'vol' ? 'vol' : 'time'}
         onMetricChange={metric => useStore.getState().update(s => { s.heatmapMetric = metric })}

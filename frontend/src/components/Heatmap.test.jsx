@@ -131,3 +131,38 @@ it('draws given counts per day, with the caller legend and no metric switch', ()
   expect(cell(day(5)).classList.contains('l0')).toBe(true)     // a workout is not a photo
   act(() => cell(day(1)).click()); expect(onDay).toHaveBeenCalledWith(day(1))
 })
+
+describe('as a month calendar (fork, the Stats activity card)', () => {
+  // 이번 달 1일과 2일에 운동, 1일이 더 길고 무겁다
+  const now = new Date(), ym = isoOf(now).slice(0, 7)
+  const day = n => `${ym}-${String(n).padStart(2, '0')}`
+  const at = (d, h) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).getTime()
+  const lift = (id, d, mins, w) => ({ id, d, start: at(d, 9), end: at(d, 9) + mins * 60000, entries: [{ id: '0025', sets: [{ w, r: 10, done: true }, { w, r: 10, done: true }] }] })
+  const S = { unit: 'kg', workouts: [lift('a', day(1), 70, 100), lift('b', day(2), 30, 40)] }
+  const mount = props => { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); act(() => root.render(<Heatmap S={S} calendar {...props} />)) }
+  const cell = d => [...host.querySelectorAll('.ecal-d[title]')].find(e => e.title && host.querySelector('[data-activity-calendar]') && e.closest('.ecal-month-p:not([aria-hidden])') && e.textContent.startsWith(String(+d.slice(8))))
+
+  it('shows this month with each day’s minutes, shaded like the heatmap, and opens a day on tap', () => {
+    const onDay = vi.fn()
+    mount({ onDay })
+    expect(host.querySelector('[data-activity-calendar]')).not.toBeNull()
+    expect(host.querySelector('.hm-grid')).toBeNull()
+    const val = d => cell(d).querySelector('.ecal-t').textContent
+    expect(val(day(1))).toBe('70′')
+    expect(val(day(2))).toBe('30′')
+    expect(cell(day(1)).className).toContain('l4')
+    expect(host.querySelector('[data-acal-sum]').textContent).toContain('2 workouts')
+    act(() => cell(day(2)).click())
+    expect(onDay).toHaveBeenCalledWith(day(2))
+  })
+  it('shows each day’s volume when switched to volume', () => {
+    const onMetricChange = vi.fn()
+    mount({ onMetricChange })
+    act(() => [...host.querySelectorAll('button')].find(e => e.textContent === 'Volume').click())
+    expect(onMetricChange).toHaveBeenCalledWith('vol')
+    const val = d => cell(d).querySelector('.ecal-t').textContent
+    expect(val(day(1))).toBe('2k')      // 100kg × 10회 × 2세트
+    expect(val(day(2))).toBe('800')
+    expect(host.textContent).toContain('More volume')
+  })
+})

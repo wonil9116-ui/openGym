@@ -388,6 +388,8 @@ export default {
   "Training calendar": "날짜별 강도와 시간",
   "Squat, deadlift, bench": "스쿼트 · 데드리프트 · 벤치",
   "Swipe sideways for other months. The darker the day, the closer to failure its sets went.": "옆으로 밀면 다른 달이 나와요. 진한 날일수록 세트를 실패에 가깝게 했고, 숫자는 운동한 시간(분)이에요.",
+  "Activity calendar": "활동 달력",
+  "Swipe sideways for other months.": "옆으로 밀면 다른 달이 나와요.",
   "Effort over a period": "기간별 강도",
   "Other pages": "더 보기",
   "Effort calendar": "강도 달력",
