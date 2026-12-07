@@ -260,7 +260,10 @@ function windowAt(P, xb) {
   const split = splitOf(P, xb, fit.slope)
   if (!split) return { ...out, ok: false, why: 'fat' }
   for (let x = xa; x <= xb; x++) {
-    eSum += exerciseOn(P, dateOf(x), 'met', false).kcal
+    // 직접 운동일로 정한 날은 운동 기록이 없어도 한 번 한 것으로: 그날 유지선(maintOn)과 같은 규칙
+    // (운동을 openGym에 남기기 전의 기간도 소모가 빠지지 않게)
+    const day = P.N.days[dateOf(x)]
+    eSum += exerciseOn(P, dateOf(x), 'met', !!(day && day.type === 'workout')).kcal
     const b = P.basisOn(x)
     if (b) { bSum += b.B; bN++ }
   }

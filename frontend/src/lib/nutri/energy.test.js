@@ -134,6 +134,23 @@ describe('calibration', () => {
     expect(sum / 28).toBeCloseTo(M.cal.tdee, -0.5)
     expect(M.kSE).toBeGreaterThanOrEqual(0)
   })
+  it('counts a past day set as a workout day, with no session logged, as one session, the same as the day itself does', () => {
+    const A = EN.energyModel(month(), '2026-03-31')
+    const S = month()
+    for (const d of ['2026-03-20', '2026-03-22']) S.nutri.days[d].type = 'workout'
+    S.nutri.days['2026-03-24'].type = 'rest'
+    const M = EN.energyModel(S, '2026-03-31')
+    // 기록 없는 운동일: 운동 시간 중앙값(60분) 한 번, 그날 체중으로
+    const kg = d => C.r2(60 - 0.1 * (C.dIndex(d) - C.dIndex('2026-03-01')))
+    const extra = Math.round(4 * kg('2026-03-20')) + Math.round(4 * kg('2026-03-22'))
+    expect(M.cal.eMean).toBeCloseTo(A.cal.eMean + extra / 28, 6)
+    expect(M.k).toBeCloseTo((M.cal.tdee - M.cal.eMean) / 1450, 8)
+    expect(M.k).toBeLessThan(A.k)
+    // 하루 유지선도 같은 한 번을 더하니, 보정 기간의 평균 유지선은 그대로 관찰한 유지선
+    let sum = 0
+    for (const d of days('2026-03-03', 28)) sum += EN.maintOn(M, d, NS.dayTypeInfo(S, d, '2026-03-31').type).total
+    expect(sum / 28).toBeCloseTo(M.cal.tdee, -0.5)
+  })
   it('keeps the last window that qualified, and says what the latest one still needs', () => {
     const S = month()
     // 3/25부터 식단 기록이 없으면: 어제(4/1)로 끝나는 28일(3/5~)은 식단 20일로 모자라고, 조건이 된 마지막 28일(3/31까지)을 쓴다
