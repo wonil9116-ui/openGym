@@ -68,6 +68,7 @@ describe('digestText', () => {
 describe('fileKind', () => {
   it('tells photos, PDFs and text files apart', () => {
     expect(fileKind({ type: 'image/jpeg', name: 'a.jpg' })).toBe('image')
+    expect(fileKind({ type: '', name: 'IMG_0412.JPG' })).toBe('image')   // 갤러리에서 형식 정보 없이 온 사진
     expect(fileKind({ type: 'application/pdf', name: 'inbody.pdf' })).toBe('pdf')
     expect(fileKind({ type: '', name: 'history.CSV' })).toBe('text')
     expect(fileKind({ type: 'application/zip', name: 'x.zip' })).toBe(null)

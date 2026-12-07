@@ -161,9 +161,10 @@ export function inbodySeries(S, field) {
 /* ---------------- 운동량과 섭취 칼로리 ---------------- */
 
 /**
- * 날짜마다: 먹은 칼로리와 그날 유지선(운동일·쉬는 날, 사용자가 정한 값)의 차이, 그날 운동 볼륨.
- * 식단 기록이 없는 날은 칼로리 칸이 비어 있다(eaten null). 최근 날짜가 먼저.
- * [{ date, type, eaten, maint, diff, vol, sets, n }]
+ * 날짜마다: 먹은 칼로리와 그날 유지선(energy.js: 생활 계수 × 기초대사량 + 그날 운동 소모, 계산할 자료가
+ * 없으면 기준의 운동일·쉬는 날 값)의 차이, 그날 운동 소모와 볼륨. 식단 기록이 없는 날은 칼로리 칸이
+ * 비어 있다(eaten null). 일부만 기록한 날은 partial. 최근 날짜가 먼저.
+ * [{ date, type, eaten, maint, diff, ex, partial, vol, sets, n }]
  */
 export function kcalVsTraining(S, days, today) {
   const out = []
@@ -174,21 +175,22 @@ export function kcalVsTraining(S, days, today) {
     const ws = dayWorkouts(S, date)
     const has = !!(N.days[date] && (N.days[date].items || []).length)
     const s = summarizeDay(S, date, today)
-    const maint = N.settings && N.settings.maint ? N.settings.maint[s.type] : null
+    const maint = s.m ? s.m.total : N.settings && N.settings.maint ? N.settings.maint[s.type] : null
     const eaten = has ? s.tot.k : null
     out.push({
       date, type: s.type, eaten, maint: maint ?? null,
       diff: eaten != null && maint != null ? eaten - maint : null,
+      ex: s.m ? s.m.ex : null, partial: !!s.partial,
       vol: ws.reduce((n, w) => n + w.vol, 0), sets: ws.reduce((n, w) => n + w.sets, 0), n: ws.length,
     })
   }
   return out
 }
 
-/** 위 줄들의 평균: 운동일·쉬는 날 칼로리 차이, 운동한 날 볼륨 */
+/** 위 줄들의 평균: 운동일·쉬는 날 칼로리 차이(일부만 기록한 날은 빼고), 운동한 날 볼륨 */
 export function kcalVsTrainingSum(rows) {
   const avg = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
-  const by = t => rows.filter(r => r.type === t && r.diff != null).map(r => r.diff)
+  const by = t => rows.filter(r => r.type === t && r.diff != null && !r.partial).map(r => r.diff)
   const trained = rows.filter(r => r.vol > 0)
   return {
     workout: avg(by('workout')), rest: avg(by('rest')),

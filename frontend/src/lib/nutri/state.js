@@ -1,6 +1,6 @@
 // 식단 탭의 데이터: S.nutri 하나에 모아 두고, 운동과 체중은 openGym 것을 그대로 읽는다.
 //
-//   S.nutri = { v, settings, foods, notes, days: { 'YYYY-MM-DD': { date, type?, items } },
+//   S.nutri = { v, settings, foods, notes, days: { 'YYYY-MM-DD': { date, type?, partial?, items } },
 //               inbody: [ { date, cond, std, base?, note, v: {...} } ],
 //               wflags: { 'YYYY-MM-DD': { trend: false } }, chat: { date: { msgs } }, usage: { 'YYYY-MM': {...} } }
 //
@@ -14,6 +14,8 @@ import { addWeighIn, readingsOf, removeWeighIn } from '../weigh-ins.js'
 import { exOr } from '../exercises.js'
 import { exerciseNameFor } from '../i18n.js'
 import { todayISO, uid } from '../format.js'
+// energy.js도 이 파일을 쓴다: 서로 함수 안에서만 부르니 불러오는 순서와 상관없다
+import { energyModel, maintOn } from './energy.js'
 
 export const NUTRI_V = 1
 export const MEALS = ['아침', '점심', '저녁', '간식', '야식', '기본']
@@ -106,10 +108,16 @@ export function dayView(S, date, today = todayISO()) {
   const info = dayTypeInfo(S, date, today)
   return { day: { ...day, type: info.type }, info, saved: !!nutriOf(S).days[date] }
 }
+/**
+ * 하루 합계·판정. m은 그날 유지선(lib/nutri/energy.js: 생활 계수 × 기초대사량 + 그날 운동 소모),
+ * 계산할 자료가 없으면 null이고 판정은 기준의 운동일·쉬는 날 유지선으로 한다.
+ */
 export function summarizeDay(S, date, today = todayISO()) {
   const { day, info, saved } = dayView(S, date, today)
-  const s = C.summarize(day, nutriOf(S).settings, derivedOf(S))
-  return { ...s, info, saved }
+  const N = nutriOf(S)
+  const m = N.settings ? maintOn(energyModel(S, today), date, day.type) : null
+  const s = C.summarize(day, N.settings, derivedOf(S), m ? m.total : null)
+  return { ...s, info, saved, m, partial: !!(N.days[date] && N.days[date].partial) }
 }
 
 /**
@@ -121,6 +129,9 @@ export function applyDayEdit(S, input, curDate) {
   const day = getDay(S, date), map = fmapOf(S), log = []
   if (input.day_type === 'workout' || input.day_type === 'rest') { day.type = input.day_type; log.push(TYPE_KO[day.type]) }
   if (input.day_type === 'auto') { delete day.type; log.push('운동일 자동') }
+  // 일부만 기록한 날: 유지선 보정과 평균에서 빠진다 (lib/nutri/energy.js intakeOf)
+  if (input.partial === true && !day.partial) { day.partial = true; log.push('일부만 기록') }
+  if (input.partial === false && day.partial) { delete day.partial; log.push('다 기록함') }
   for (const id of input.remove || []) { const it = day.items.find(i => i.id === String(id)); if (it) { day.items = day.items.filter(i => i !== it); log.push('− ' + it.name) } }
   for (const c of input.change || []) {
     const i = day.items.findIndex(x => x.id === String(c.item_id)); if (i < 0) throw new Error('없는 item_id: ' + c.item_id)
@@ -250,6 +261,7 @@ export function compactDay(S, date) {
     items: s.items.map(i => `${i.id}|${i.meal}|${i.name}|${i.qty}${i.unit}|단백질${i.p ?? '?'} ${i.k ?? '?'}kcal`),
     total: `단백질 ${s.tot.p}g · 탄수 ${s.tot.c}g · ${s.tot.k}kcal · 지방 ${s.tot.f}g · 나트륨 ${s.tot.na}mg${s.unk.na ? ' + ?' : ''} · ${s.tot.cost}원`,
     judge: s.J ? Object.entries(s.J).map(([k, v]) => `${{ kcal: '칼로리', protein: '단백질', fat: '지방', sodium: '나트륨' }[k]} ${SYM[v.s]}`).join(' · ') : '판정 없음(기준 인바디 없음)',
+    maint: s.m ? `유지선 ${s.m.total} (기본 ${s.m.base}${s.m.ex ? ` + 운동 ${s.m.ex}${s.m.exHow === 'planned' ? ' 예정' : s.m.exHow === 'assumed' ? ', 운동 기록 없이 1회로' : ''}` : ''}) · 먹은 것과 차이 ${C.sg(s.tot.k - s.m.total)}${s.partial ? ' · 일부만 기록한 날' : ''}` : null,
     workout: ws.length ? ws.map(w => `${w.name || '운동'} 볼륨 ${w.vol}kg ${w.sets}세트: ` + w.ex.map(e => e.name + ' ' + e.sets.join(',')).join(' / ')).join(' | ') : null,
   }
 }

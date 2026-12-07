@@ -118,3 +118,12 @@ select.nt-text.field{appearance:auto}
 .nt-kt-bar em{position:absolute;top:-1px;bottom:-1px;width:2px;margin-left:-1px;background:var(--label-2)}
 .nt-kt-bar:not(.vol)::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--label-3)}
 .nt-kt-note{margin-top:12px;line-height:1.45}
+
+/* AI 탭: 보낸 사진 (사진은 이 폰에만, 대화 기록에는 id만) */
+.bub.nt-phb{padding:5px;white-space:normal;display:flex;flex-direction:column}
+.bub .nt-ph{display:block;padding:0;margin:0;border:0;background:none;border-radius:15px;overflow:hidden;cursor:pointer;line-height:0;color:inherit}
+.bub .nt-ph img{display:block;max-width:min(240px,62vw);max-height:300px;width:auto;height:auto;border-radius:15px}
+.bub .nt-ph-wait{width:180px;height:135px;background:rgba(127,127,127,.25)}
+.bub .nt-pht{display:block;padding:7px 10px 6px;white-space:pre-wrap}
+.bub .nt-ph-miss{display:inline-flex;align-items:center;gap:6px;padding:6px 10px}
+.nt-ph-big{display:block;width:100%;height:auto;border-radius:14px}

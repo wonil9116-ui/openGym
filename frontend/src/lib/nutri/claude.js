@@ -15,6 +15,7 @@ import {
   addWeight, removeWeightDay, setTrendSkip, putInbody, removeInbody, setBaseline, inbodyAnalysis,
   trendOf, weightPoints, trimChat,
 } from './state.js'
+import { energyModel, modelSummary } from './energy.js'
 
 export const API_URL = 'https://api.anthropic.com/v1/messages'
 export const API_VERSION = '2023-06-01'
@@ -96,7 +97,14 @@ function stableRules(S) {
 - 지방: ${St.fat.target}g 이상 ✅, 체중 기준 하한 ${D ? D.fatFloor : '?'}g 이상 ⚠️, 그 아래는 추정 오차 안이면 ⚠️ 아니면 ❌.
 - 나트륨: ${St.sodium.max}mg 이하 ✅, 넘으면 ❌. 모르는 항목(?)이 있고 여유가 ${St.sodium.unknownWarn}mg 미만이면 ⚠️.
 - 탄수는 목표 없음(훈련 볼륨 유지로 판단, 세션 볼륨 기준 약 ${St.volumeRef}kg). 커트라인: 기본 포함 식품을 뺀 나머지 평균 kcal/g가 쉬는 날 ${D ? D.cutline.rest : '?'} / 운동일 ${D ? D.cutline.workout : '?'} 이하면 단백질 하한이 칼로리 안에서 자동 충족.
-- 적자 상한 ${D ? D.cap : '?'}kcal/일(체지방×${St.deficitPerKgFat}), 유지선 운동일 ${St.maint.workout} / 쉬는 날 ${St.maint.rest}.
+- 적자 상한 ${D ? D.cap : '?'}kcal/일(체지방×${St.deficitPerKgFat}). 적자 = 그날 유지선 − 먹은 칼로리.
+
+[유지선: 앱이 자동 계산함]
+- 그날 유지선 = 생활 계수 × 기초대사량 + 그날 운동 소모. 기초대사량은 기준 조건 인바디의 제지방(${St.bmr ? St.bmr.a : 370} + ${St.bmr ? St.bmr.b : 21.6} × 제지방), 운동 소모는 운동마다 (MET 5 − 1) × 체중 × 운동 시간(시간 없는 기록은 최근 운동 시간 중앙값). 첫 보정 전에는 시작값의 운동 1회 소모를 써.
+- 생활 계수는 시작값(관찰한 평균 유지선)에서 시작해, 오늘을 뺀 최근 28일에 식단을 다 기록한 날 21일·체중 4번이 모이면 그 기간 섭취와 체중 추세로 앱이 다시 맞춰. 그 기간 운동 소모를 빼고 맞추니 운동 소모가 두 번 들어가지 않아.
+- 지금 값과 보정 상태는 아래 [유지선]에 있어. 유지선을 물으면 그 값과 근거를 말하고, 칼로리 목표를 바꾸자는 말은 사용자가 물을 때만 해.
+- 사용자가 그날 먹은 것을 다 기록하지 못했다고 하면(예: 저녁은 기록 못 했어) edit_day partial true로 표시해: 그날은 보정과 평균에서 빠져. 다 채웠다고 하면 partial false.
+- 사용자가 예전에 관찰한 평균 유지선을 알려 주면 rules action "maintenance"로 시작값을 넣어(kcal, per_session, per_week, end를 모두 사용자가 말한 값으로, 모르면 물어봐).
 
 [인바디·체중]
 - 인바디 사진이나 수치가 오면 값을 읽어 body action "inbody"로 기록해(values: weight, smm, pbf, fat, ffm, water, protein, mineral, bmr, whr, smi, score, visceral). 비교 기준 조건은 오전·공복·운동 전. 조건을 말하지 않았으면 condition '조건 미확인', standard false로 기록하고 물어봐.
@@ -138,23 +146,38 @@ function liveContext(S, date) {
 ${cd.items.join('\n') || '(없음)'}
 합계: ${cd.total}
 판정: ${cd.judge}
-${cd.workout ? `[이날 운동] ${cd.workout}` : '[이날 운동] openGym 기록 없음'}
+${cd.maint ? cd.maint + '\n' : ''}${cd.workout ? `[이날 운동] ${cd.workout}` : '[이날 운동] openGym 기록 없음'}
 ${pd ? `[전날 ${prev}] ${pd.total} · ${pd.judge}` : ''}
 
 [인바디 기준 ${base ? base.date : '?'}] 체중 ${base ? base.v.weight : '?'} · 체지방 ${base ? base.v.fat : '?'}kg · 제지방 ${base ? base.v.ffm : '?'} · 골격근 ${base ? base.v.smm : '?'} · FMI ${D ? D.fmi : '?'}
 [체중 추세] ${t.lossWk != null ? `주 ${t.lossWk}kg 감소 (${t.from}~${t.to}, ${t.n}개${t.widened ? ', 범위 넓힘' : ''}) · ${t.rule}` : '자료 부족'}
+[유지선] ${maintLine(modelSummary(energyModel(S, today), today))}
 ${log.length ? '[최근 메모] ' + log.slice(-5).map(l => `${l.date} ${l.text}`).join(' / ') : ''}`
 }
+
+const fmtN = x => (x == null ? '?' : Math.round(x).toLocaleString('ko-KR'))
+/** [유지선] 한 줄: 오늘 값, 생활 계수의 근거, 보정까지 남은 것 */
+export function maintLine(m) {
+  if (!m) return '계산할 자료 없음 (인바디나 체중, 기준 탭 유지선 시작값이 필요)'
+  const unit = m.basis === 'weight' ? '체중' : '기초대사량'
+  const head = `오늘 쉬는 날 ${fmtN(m.rest)} · 운동일 약 ${fmtN(m.workout)}kcal (운동 1회 약 ${fmtN(m.session)}${m.sessionBy === 'seed' ? ', 시작값' : `, 운동 시간 중앙값 ${m.medianMin}분`}) · ${unit} ${m.basis === 'weight' ? m.bmr + 'kg' : fmtN(m.bmr)}${m.ffm != null ? `(제지방 ${m.ffm}kg, ${m.ffmFrom} 인바디)` : ''} × 생활 계수 ${m.k}`
+  const why = m.cal
+    ? `보정 ${m.cal.from}~${m.cal.to}: 식단 ${m.cal.diet}일 평균 ${fmtN(m.cal.intake)}kcal, 체중 ${m.cal.weigh}번 추세 주 ${m.cal.weekKg}kg${m.cal.split.how === 'inbody' ? ` (인바디 제지방 추세 주 ${m.cal.split.leanWeekKg}kg로 나눔)` : ` (Forbes 식, 체지방 ${m.cal.split.fm}kg${m.cal.split.fmHow === 'bmi' ? ' BMI 추정' : ''})`} → 관찰 유지선 ${fmtN(m.cal.tdee)}${m.cal.tdeeSE != null ? ` ± ${fmtN(m.cal.tdeeSE)}` : ''}kcal, 그 기간 운동 평균 ${fmtN(m.cal.eMean)}kcal/일`
+    : `시작값: 평균 유지선 ${fmtN(m.seed.kcal)}, 운동 1회 ${fmtN(m.seed.perSession)} × 주 ${m.seed.perWeek}회, ${m.seed.end}${m.seed.explicit ? '' : ' (기준 탭 예전 유지선에서)'}`
+  const next = m.next ? ` · 다음 보정까지(${m.next.from}~${m.next.to}) 식단 ${m.next.diet}/${m.next.needDiet}일, 체중 ${m.next.weigh}/${m.next.needWeigh}번${m.next.why === 'odd' ? ' (값이 보통 범위 밖이라 안 씀: 기록 확인)' : m.next.why === 'fat' ? ' (체지방량을 몰라 못 나눔: 인바디나 성별·출생 연도 필요)' : ''}` : ''
+  return `${head}. ${why}${next}`
+}
+const maintSummary = S => modelSummary(energyModel(S))
 
 /* ---------------- 도구 ---------------- */
 
 /** 사용자가 바꿀 수 있는 숫자 기준 (기준 탭의 칸과 같다) */
-export const RULE_LABELS = { 'kcal.workout': '운동일 칼로리 목표', 'kcal.rest': '쉬는 날 칼로리 목표', kcalTol: '칼로리 허용', 'maint.workout': '유지선 운동일', 'maint.rest': '유지선 쉬는 날',
+export const RULE_LABELS = { 'kcal.workout': '운동일 칼로리 목표', 'kcal.rest': '쉬는 날 칼로리 목표', kcalTol: '칼로리 허용',
   'protein.mult': '단백질 하한 배수', 'protein.top': '단백질 범위 위', 'protein.upperMult': '단백질 근거 상한 배수', 'protein.estErr': '추정 오차 비율', 'fat.target': '지방 목표',
   'fat.floorMult': '지방 하한 배수', 'sodium.max': '나트륨 상한', 'sodium.unknownWarn': '나트륨 ? 경고 여유', 'sodium.caution': '나트륨 🔴 기준', deficitPerKgFat: '적자 상한 배수',
   kcalPerKgFat: '지방 1kg 칼로리', 'trend.days': '추세 기간', 'trend.low': '추세 유지 하한', 'trend.high': '추세 상향 기준', scaleOffset: '집 체중계 보정', height: '키',
   fatStart: '시작 체지방', 'lossRate.0': '감량 속도 아래', 'lossRate.1': '감량 속도 위', volumeRef: '기준 볼륨', labelTol: '라벨 일치 허용' }
-export const RULE_PATHS = ['kcal.workout', 'kcal.rest', 'kcalTol', 'maint.workout', 'maint.rest', 'protein.mult', 'protein.top', 'protein.upperMult', 'protein.estErr',
+export const RULE_PATHS = ['kcal.workout', 'kcal.rest', 'kcalTol', 'protein.mult', 'protein.top', 'protein.upperMult', 'protein.estErr',
   'fat.target', 'fat.floorMult', 'sodium.max', 'sodium.unknownWarn', 'sodium.caution', 'deficitPerKgFat', 'kcalPerKgFat', 'trend.days', 'trend.low', 'trend.high',
   'scaleOffset', 'height', 'fatStart', 'lossRate.0', 'lossRate.1', 'volumeRef', 'labelTol']
 const getPath = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o)
@@ -163,10 +186,11 @@ function setPath(o, p, v) { const ks = p.split('.'); let a = o; for (const k of 
 const n = C.num
 const nullNum = { type: ['number', 'null'] }
 export const TOOL_DEFS = [
-  { name: 'edit_day', description: '하루 식단 바꾸기: 음식 추가(add)·삭제(remove)·양/끼니 변경(change)·운동일 여부(day_type). 한 번에 여러 개. 결과로 그날 기록(item_id 포함)·합계·판정을 돌려줘.',
+  { name: 'edit_day', description: '하루 식단 바꾸기: 음식 추가(add)·삭제(remove)·양/끼니 변경(change)·운동일 여부(day_type)·일부만 기록 표시(partial). 한 번에 여러 개. 결과로 그날 기록(item_id 포함)·합계·유지선·판정을 돌려줘.',
     input_schema: { type: 'object', properties: {
       date: { type: 'string', description: 'YYYY-MM-DD, 생략하면 화면에서 고른 날짜' },
       day_type: { type: 'string', enum: ['workout', 'rest', 'auto'] },
+      partial: { type: 'boolean', description: '그날 먹은 것을 다 기록하지 못했으면 true(유지선 보정과 평균에서 빠짐), 다 채웠으면 false' },
       add: { type: 'array', items: { type: 'object', properties: { food_id: { type: 'string' }, qty: { type: 'number', description: 'g 음식은 그램, ml은 ml, 나머지는 개수' }, meal: { type: 'string', enum: MEALS },
         custom: { type: 'object', description: '목록에 없을 때만. 모르는 값은 null', properties: { name: { type: 'string' }, unit: { type: 'string' }, p: nullNum, c: nullNum, f: nullNum, k: nullNum, na: nullNum, cost: nullNum, est: { type: 'boolean', description: '추정값이면 true' }, note: { type: 'string' } } } } } },
       remove: { type: 'array', items: { type: 'string' }, description: '지울 item_id' },
@@ -185,9 +209,10 @@ export const TOOL_DEFS = [
     input_schema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD (오늘이나 지난날)' }, start: { type: 'string', description: 'HH:MM, 모르면 생략' }, durationMin: { type: 'number' }, name: { type: 'string' }, note: { type: 'string' },
       exercises: { type: 'array', items: { type: 'object', properties: { exercise: { type: 'string', description: 'openGym 운동 목록의 영어 이름이나 id' }, sets: { type: 'array', items: { type: 'object', properties: { weight: { type: 'number', description: 'kg' }, reps: { type: 'number' }, seconds: { type: 'number' }, rir: { type: 'number' }, warmup: { type: 'boolean' } } } } }, required: ['exercise', 'sets'] } },
       dry_run: { type: 'boolean', description: 'true면 저장하지 않고 미리보기' } }, required: ['date', 'exercises'] } },
-  { name: 'rules', description: '판정 기준·지침 바꾸기. 사용자가 분명히 바꿔 달라고 할 때만. action: set(path, value: 숫자 기준 하나) · add_rule(text: 추가 지침 한 줄) · remove_rule(index: 0부터) · defaults(items: 매일 기본 포함 음식 전체를 이것으로). 결과로 바뀐 기준과 새 파생값(단백질 하한 등)을 돌려줘.',
-    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['set', 'add_rule', 'remove_rule', 'defaults'] },
+  { name: 'rules', description: '판정 기준·지침 바꾸기. 사용자가 분명히 바꿔 달라고 할 때만. action: set(path, value: 숫자 기준 하나) · add_rule(text: 추가 지침 한 줄) · remove_rule(index: 0부터) · defaults(items: 매일 기본 포함 음식 전체를 이것으로) · maintenance(유지선 시작값: kcal 관찰한 평균 유지선, per_session 그때 운동 1회 소모, per_week 그때 주당 운동 횟수, end 그 기간 마지막 날. 넷 다 사용자가 말한 값으로). 결과로 바뀐 기준과 새 파생값(단백질 하한, 유지선 등)을 돌려줘.',
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['set', 'add_rule', 'remove_rule', 'defaults', 'maintenance'] },
       path: { type: 'string', enum: RULE_PATHS }, value: { type: 'number' }, text: { type: 'string' }, index: { type: 'number' },
+      kcal: { type: 'number' }, per_session: { type: 'number' }, per_week: { type: 'number' }, end: { type: 'string', description: 'YYYY-MM-DD' },
       items: { type: 'array', items: { type: 'object', properties: { food_id: { type: 'string' }, qty: { type: 'number' } }, required: ['food_id', 'qty'] } } }, required: ['action'] } },
   { name: 'import_workouts', description: '첨부한 운동 기록 파일을 openGym 운동 기록으로 가져오기. 앱이 읽는 형식은 그대로 읽고, 못 읽는 형식은 columns로 열을 알려 주면 바꿔 읽는다. 결과: 운동 횟수·세트·날짜 범위, 이름마다 무엇이 되는지(names), 목록에 없는 이름과 후보(unmatched), 예전 가져오기가 이름을 못 맞춰 남긴 기록(earlier_import). dry_run이 아니면 가져오기 화면(예전 기록이 있으면 바꿔 넣기 확인 창)을 연다: 사용자가 확인해야 들어간다.',
     input_schema: { type: 'object', properties: {
@@ -223,6 +248,16 @@ function rulesTool(x, ctx) {
     if (i == null || i < 0 || i >= list.length) throw new Error('index를 확인해 주세요 (0~' + (list.length - 1) + ')')
     ctx.update(s => { const N = draftNutri(s); N.settings = { ...N.settings, extraRules: (N.settings.extraRules || []).filter((_, j) => j !== i) } })
     return { removed: list[i] }
+  }
+  if (x.action === 'maintenance') {
+    const seed = { kcal: n(x.kcal), perSession: n(x.per_session), perWeek: n(x.per_week), end: validDate(x.end) }
+    if (!(seed.kcal > 0) || seed.perSession == null || seed.perSession < 0 || seed.perWeek == null || seed.perWeek < 0 || seed.perWeek > 14 || !seed.end)
+      throw new Error('kcal, per_session, per_week, end(YYYY-MM-DD)가 모두 필요해요')
+    const before = maintSummary(S)
+    ctx.update(s => { const N = draftNutri(s); N.settings = { ...N.settings, energy: { ...(N.settings.energy || {}), seed } } })
+    const after = maintSummary(ctx.get())
+    ctx.effects.add(`rule:유지선 시작값 · 평균 ${seed.kcal} · 운동 ${seed.perSession}×주 ${seed.perWeek}회 · ${seed.end}까지`)
+    return { seed, before, after, note: after.source === 'calibrated' ? '지금은 기록으로 보정한 값을 써요. 시작값은 보정할 기록이 모자랄 때 써요.' : '보정할 기록이 쌓이기 전까지 이 시작값으로 계산해요.' }
   }
   if (x.action === 'defaults') {
     const fm = fmapOf(S), items = (x.items || []).map(it => ({ food: String(it.food_id), qty: n(it.qty) }))
@@ -383,21 +418,7 @@ export function buildCards(S, effects) {
   return cards
 }
 
-/* ---------------- 사진 ---------------- */
-
-/** 사진 → API에 보낼 JPEG(긴 변 1568px 이하) base64. */
-export async function prepareImage(file, max = 1568) {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('사진을 열지 못했어요')); im.src = url })
-    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight))
-    const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale))
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h
-    cv.getContext('2d').drawImage(img, 0, 0, w, h)
-    const data = cv.toDataURL('image/jpeg', 0.85).split(',')[1]
-    return { media_type: 'image/jpeg', data }
-  } finally { URL.revokeObjectURL(url) }
-}
+/* ---------------- 사진: lib/nutri/photos.js (열기·줄이기·이 폰에 저장) ---------------- */
 
 /* ---------------- 사용량 ---------------- */
 
@@ -468,7 +489,8 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
   if (!St) throw new ClaudeError('bad_request', '기준 데이터가 없어요. 기준 탭에서 기록 파일을 가져와 주세요.')
   const cap = Number(St.claudeDaily ?? 80)
   if (cap > 0 && messagesToday(S) >= cap) throw new ClaudeError('daily')
-  const model = pickModel(St.model, text, !!image || !!attachment)
+  const seen = history.some(h => Array.isArray(h.content) && h.content.some(b => b && b.type === 'image'))
+  const model = pickModel(St.model, text, !!image || !!attachment || seen)
   const web = St.webSearch !== false
   const system = [
     { type: 'text', text: stableRules(S), cache_control: { type: 'ephemeral' } },
@@ -528,14 +550,39 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
   return { text: texts.join('\n\n').trim() || '도구를 너무 많이 써서 멈췄어요. 다시 말해 주세요.', cards: buildCards(get(), effects), model, sources }
 }
 
-/** 이 날짜 대화에서 API에 보낼 앞선 대화(글자만, 최근 12개). */
-export function historyFor(msgs) {
-  const hist = (msgs || []).filter(m => m.r === 'u' || m.r === 'a').slice(-12).map(m => ({ role: m.r === 'u' ? 'user' : 'assistant', content: (m.t || '').slice(0, 2000) || '(빈 메시지)' }))
+const HIST = 12
+const blocksOf = c => (typeof c === 'string' ? [{ type: 'text', text: c }] : c)
+/**
+ * 이 날짜 대화에서 API에 보낼 앞선 대화(최근 12개). 글자만 보내되, photos(사진 id → { media_type, data })에
+ * 있는 사진은 그 메시지에 다시 붙인다: 사진을 보낸 뒤 이어서 묻는 말에도 Claude가 사진을 본다.
+ */
+export function historyFor(msgs, photos = null) {
+  const hist = (msgs || []).filter(m => m.r === 'u' || m.r === 'a').slice(-HIST).map(m => {
+    const text = (m.t || '').slice(0, 2000) || (m.img ? '(사진)' : '(빈 메시지)')
+    const img = m.r === 'u' && typeof m.img === 'string' && photos ? photos.get(m.img) : null
+    return { role: m.r === 'u' ? 'user' : 'assistant',
+      content: img ? [{ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } }, { type: 'text', text }] : text }
+  })
   while (hist.length && hist[0].role === 'assistant') hist.shift()
   // 같은 역할이 이어지면 합친다 (API는 번갈아 오기를 바란다)
   const out = []
-  for (const h of hist) { const last = out[out.length - 1]; if (last && last.role === h.role) last.content += '\n\n' + h.content; else out.push({ ...h }) }
+  for (const h of hist) {
+    const last = out[out.length - 1]
+    if (!last || last.role !== h.role) { out.push({ ...h }); continue }
+    if (typeof last.content === 'string' && typeof h.content === 'string') last.content += '\n\n' + h.content
+    else last.content = [...blocksOf(last.content), ...blocksOf(h.content)]
+  }
   while (out.length && out[out.length - 1].role === 'user') out.pop()
+  return out
+}
+/** 앞선 대화(최근 12개)에서 다시 보낼 사진 id, 최근 것부터 n개 */
+export function photoIdsFor(msgs, n = 2) {
+  return (msgs || []).filter(m => m.r === 'u' || m.r === 'a').slice(-HIST).filter(m => m.r === 'u' && typeof m.img === 'string').map(m => m.img).reverse().slice(0, n)
+}
+/** 남아 있는 모든 대화의 사진 id (지난 사진 정리용) */
+export function chatPhotoIds(S) {
+  const out = []
+  for (const day of Object.values(nutriOf(S).chat || {})) for (const m of (day && day.msgs) || []) if (m && typeof m.img === 'string') out.push(m.img)
   return out
 }
 

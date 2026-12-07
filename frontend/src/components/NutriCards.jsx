@@ -13,6 +13,11 @@ const WD = ['일', '월', '화', '수', '목', '금', '토']
 export const dateKo = s => { const [y, m, d] = s.split('-').map(Number); return `${m}월 ${d}일 (${WD[new Date(y, m - 1, d).getDay()]})` }
 export const md = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : ''
 const plusQ = n => n ? <small> + ?</small> : null
+const EX_NOTE = { planned: ' 예정', assumed: ', 운동 기록 없이 1회로' }
+/** 적자(유지선 − 먹은 것)와 적자 상한의 몇 %인지. 유지선보다 많이 먹었으면 그렇게 말한다. */
+const deficitTxt = X => X.deficit == null ? '' : X.deficit >= 0
+  ? `적자 약 ${f0(X.deficit)}kcal · 상한 ${f0(X.cap)}의 ${X.capPct}%`
+  : `유지선보다 ${f0(-X.deficit)}kcal 많이 먹음`
 const tilde = n => n ? '~' : ''
 
 const MARK_KO = { ok: '통과', warn: '주의', bad: '넘음' }
@@ -57,7 +62,7 @@ export function LabelCard({ s, D, St, date, workouts }) {
     <div className="nt-lrow"><b>탄수</b><span className="v">{tilde(s.est.c)}{fx(t.c)}{plusQ(s.unk.c)} <small>g · 목표 없음</small></span><span className="s mute" /></div>
     <div className="nt-lrow"><b>식비</b><span className="v">{f0(t.cost)}{plusQ(s.unk.cost)} <small>원{s.gift ? ' · 선물 ' + s.gift + '개' : ''}</small></span><span className="s mute" /></div>
     {(X || vol > 0) && <div className="nt-foot n">
-      {X && <span>적자 약 {f0(X.deficit)}kcal · 상한 {f0(X.cap)}의 {X.capPct}%{X.capPct > 100 ? <> <Mark s="warn" /></> : null}</span>}
+      {X && X.maint != null && <span>유지선 {f0(X.maint)}{s.m && s.m.ex ? <small> (기본 {f0(s.m.base)} + 운동 {f0(s.m.ex)}{EX_NOTE[s.m.exHow] || ''})</small> : null} · {deficitTxt(X)}{X.capPct > 100 ? <> <Mark s="warn" /></> : null}</span>}
       {X && <span>기본 포함 뺀 평균 {X.cutAvg == null ? '–' : fx(X.cutAvg)} kcal/g (커트라인 {fx(X.cutline)})</span>}
       {vol > 0 && <span>운동 볼륨 {f0(vol)}kg · {sets}세트{St ? ` (기준 ${f0(St.volumeRef)}kg)` : ''}</span>}
     </div>}
@@ -107,7 +112,7 @@ export function DayCard({ c }) {
       <Stat j={J.fat}>지방 {fx(J.fat.v)}g</Stat>
       <Stat j={J.sodium}>나트륨 {f0(J.sodium.v)}{J.sodium.unk ? '+?' : ''}</Stat>
     </div>}
-    {X && <div className="nt-judg mute n">적자 약 {f0(X.deficit)}kcal (상한의 {X.capPct}%) · 기본 포함 뺀 평균 {X.cutAvg == null ? '–' : fx(X.cutAvg)} kcal/g (커트라인 {fx(X.cutline)})</div>}
+    {X && <div className="nt-judg mute n">{X.maint != null ? `유지선 ${f0(X.maint)} · ${deficitTxt(X)} · ` : ''}기본 포함 뺀 평균 {X.cutAvg == null ? '–' : fx(X.cutAvg)} kcal/g (커트라인 {fx(X.cutline)})</div>}
   </div>
 }
 

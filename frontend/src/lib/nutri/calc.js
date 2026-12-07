@@ -53,7 +53,8 @@ export function derive(S, base, fm) {
 }
 
 // 하루 합계·판정. day.type(workout|rest)이 있어야 판정한다.
-export function summarize(day, S, D) {
+// maintKcal: 그날 유지선(energy.js가 계산한 값). 없으면 기준의 운동일·쉬는 날 유지선.
+export function summarize(day, S, D, maintKcal = null) {
   const items = (day && day.items) || []
   const type = day && day.type
   const tot = { p: 0, c: 0, f: 0, k: 0, na: 0, cost: 0 }, unk = { p: 0, c: 0, f: 0, k: 0, na: 0, cost: 0 }, est = { p: 0, c: 0, f: 0, k: 0, na: 0, cost: 0 }
@@ -92,11 +93,11 @@ export function summarize(day, S, D) {
   const ns = tot.na > naMax ? 'bad' : (unk.na && naMax - tot.na < S.sodium.unknownWarn ? 'warn' : 'ok')
   J.sodium = { v: tot.na, max: naMax, room: naMax - tot.na, unk: unk.na, s: ns }
 
-  const maint = S.maint[type]
-  const deficit = maint - tot.k
+  const maint = maintKcal ?? (S.maint ? num(S.maint[type]) : null)
+  const deficit = maint == null ? null : maint - tot.k
   const restP = tot.p - defP, restK = tot.k - defK
   out.X = {
-    maint, deficit, cap: D.cap, capPct: Math.round(deficit / D.cap * 100),
+    maint, deficit, cap: D.cap, capPct: deficit == null ? null : Math.round(deficit / D.cap * 100),
     cutAvg: restP > 0 ? r1(restK / restP) : null, cutline: D.cutline[type],
     left: { k: kT - tot.k, p: r1(D.pFloor - tot.p), na: naMax - tot.na },
   }

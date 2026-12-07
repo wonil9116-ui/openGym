@@ -8,7 +8,8 @@ export const MAX_PDF = 20 * 1024 * 1024      // PDF는 20MB까지
 /** 'image' | 'pdf' | 'text' | null */
 export function fileKind(file) {
   const t = String(file && file.type || '').toLowerCase(), n = String(file && file.name || '').toLowerCase()
-  if (t.startsWith('image/')) return 'image'
+  // 폰 갤러리에서 고른 사진은 형식 정보 없이 올 때가 있어 이름으로도 본다
+  if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/.test(n)) return 'image'
   if (t === 'application/pdf' || n.endsWith('.pdf')) return 'pdf'
   if (t.startsWith('text/') || /\.(csv|tsv|txt|md|json)$/.test(n) || t === 'application/json' || t === 'application/csv' || t === 'application/vnd.ms-excel') return 'text'
   return null

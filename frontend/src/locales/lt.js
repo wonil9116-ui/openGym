@@ -370,7 +370,7 @@ export default {
   "Skeletal muscle mass": "Skeletal muscle mass",
   "From the InBody results in Diet, measured the standard way: morning, before training.": "From the InBody results in Diet, measured the standard way: morning, before training.",
   "{0} measurement taken another way is left out.": "{0} measurement taken another way is left out.",
-  "{0} measurements taken another way are left out.": "{0} measurements taken another way are left out.",
+  "{0} measurements taken another way are left out.": {"one": "{0} kitaip atliktas matavimas nerodomas.", "few": "{0} kitaip atlikti matavimai nerodomi.", "many": "{0} kitaip atlikto matavimo nerodoma.", "other": "{0} kitaip atliktų matavimų nerodoma."},
   "Fewer than two measurements in this period. Pick a longer one.": "Fewer than two measurements in this period. Pick a longer one.",
   "Training calendar": "Training calendar",
   "Squat, deadlift, bench": "Squat, deadlift, bench",

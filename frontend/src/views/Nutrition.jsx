@@ -23,6 +23,8 @@ import { todayISO } from '../lib/format.js'
 import * as C from '../lib/nutri/calc.js'
 import * as NS from '../lib/nutri/state.js'
 import * as AI from '../lib/nutri/claude.js'
+import * as EN from '../lib/nutri/energy.js'
+import * as PH from '../lib/nutri/photos.js'
 import { LabelCard, ItemsTable, ChatCard, InbodyCard, FoodCheckCard, MdText, Mark, SaltDot, Computed, f0, fx, dateKo, md } from '../components/NutriCards.jsx'
 import './Nutrition.css'
 
@@ -145,6 +147,11 @@ function Today({ S, date, setDate }) {
       <ItemsTable items={s.items} s={s} onTap={it => openSheet(close => <ItemSheet it={it} date={date} close={close} />)} />
       <AddFood S={S} date={date} />
     </div>
+    {date <= today && <div className="sect-b" style={{ marginTop: 4 }}>
+      <Row icon="note" iconTint="var(--grey)" title="일부만 기록한 날" subtitle="켜 두면 이날은 유지선 보정과 평균에서 빠져요">
+        <Switch checked={!!(saved && saved.partial)} onChange={v => editDay(date, { partial: v })} aria-label="일부만 기록한 날" />
+      </Row>
+    </div>}
     <AiLink date={date} />
   </>
 }
@@ -332,10 +339,13 @@ export function DietAI() {
   return <Chat S={S} date={date} setDate={setDate} />
 }
 
-/** 붙인 파일을 읽어 무엇인지 가린다: 사진, PDF, openGym이 바로 읽는 운동 기록, 식단 기록 파일, 그 밖의 글 파일 */
-async function readAttachment(file) {
-  const kind = FL.fileKind(file)
-  if (kind === 'image') return { kind: 'image', file, name: file.name || '사진', url: URL.createObjectURL(file) }
+/**
+ * 붙인 파일을 읽어 무엇인지 가린다: 사진, PDF, openGym이 바로 읽는 운동 기록, 식단 기록 파일, 그 밖의 글 파일.
+ * photo: 사진 고르기에서 온 파일 (형식 정보가 비어 있어도 사진으로)
+ */
+async function readAttachment(file, { photo = false } = {}) {
+  const kind = FL.fileKind(file) || (photo ? 'image' : null)
+  if (kind === 'image') return { kind: 'image', file, name: '사진', info: [file.name, file.size ? `${fx(file.size / 1048576)}MB` : ''].filter(Boolean).join(' · '), url: URL.createObjectURL(file) }
   if (kind === 'pdf') {
     if (file.size > FL.MAX_PDF) throw new Error('PDF가 너무 커요 (20MB까지)')
     return { kind: 'pdf', file, name: file.name, info: `PDF · ${fx(file.size / 1048576)}MB` }
@@ -355,6 +365,29 @@ async function readAttachment(file) {
   return { kind: 'text', file, name: file.name, text, lines, digest: FL.digestText(file.name, text), info: `${lines.toLocaleString('ko-KR')}줄 · Claude가 읽어요` }
 }
 
+/** 보낸 사진: 이 폰에 남은 작은 사본을 말풍선에. 누르면 크게. 다른 기기나 지워진 사진은 '사진'이라고만. */
+function ChatPhoto({ id }) {
+  const [rec, setRec] = useState(() => (typeof id === 'string' ? PH.peekPhoto(id) : null))
+  useEffect(() => {
+    let on = true
+    if (typeof id === 'string' && !rec) PH.getPhoto(id).then(r => { if (on) setRec(r || false) })
+    return () => { on = false }
+  }, [id])
+  if (typeof id !== 'string' || rec === false) return <span className="nt-ph-miss"><Icon name="camera" /> 사진 (이 폰에 없음)</span>
+  if (!rec) return <span className="nt-ph nt-ph-wait" aria-label="사진 불러오는 중" />
+  return <button type="button" className="nt-ph" aria-label="보낸 사진 크게 보기" onClick={() => openSheet(close => <PhotoSheet rec={rec} close={close} />)}><img src={rec.thumb} alt="보낸 사진" /></button>
+}
+function PhotoSheet({ rec, close }) {
+  const src = rec.full ? `data:${rec.full.media_type};base64,${rec.full.data}` : rec.thumb
+  return <>
+    <h3>보낸 사진</h3>
+    <img className="nt-ph-big" src={src} alt="보낸 사진" />
+    {!rec.full && <div className="muted small" style={{ marginTop: 8 }}>하루가 지난 사진은 작은 사본만 남아요.</div>}
+    <div style={{ height: 14 }} />
+    <Button variant="ghost" className="dim" onClick={close}>닫기</Button>
+  </>
+}
+
 function Chat({ S, date, setDate }) {
   const msgs = AI.chatOf(S, date)
   const today = todayISO()
@@ -371,8 +404,10 @@ function Chat({ S, date, setDate }) {
   const pick = async e => {
     const f = e.target.files && e.target.files[0]; e.target.value = ''
     if (!f) return
-    try { setAtt(await readAttachment(f)) } catch (err) { toast(err.message) }
+    try { setAtt(await readAttachment(f, { photo: e.target === photo.current })) } catch (err) { toast(err.message) }
   }
+  // 대화에서 빠진 사진은 이 폰에서도 지우고, 하루 지난 사진은 작은 사본만 남긴다 (한 번만)
+  useEffect(() => { PH.prunePhotos(AI.chatPhotoIds(store().S), today) }, [])
   const attachMenu = () => openSheet(close => <>
     <h3>붙이기</h3>
     <div className="muted small" style={{ marginBottom: 12 }}>운동 기록 CSV는 openGym 가져오기로 바로 들어가요. 다른 형식이면 Claude가 열을 맞춰 바꿔 줘요.</div>
@@ -390,7 +425,15 @@ function Chat({ S, date, setDate }) {
     const t = (typeof preset === 'string' ? preset : text).trim()
     const a = typeof preset === 'string' ? null : att
     if (!t && !a) return
-    const userMsg = { r: 'u', t: t || (a ? '' : ''), ts: Date.now(), ...(a ? (a.kind === 'image' ? { img: true } : { file: { name: a.name, info: a.info } }) : {}) }
+    if (a && a.kind === 'image' && !key) { toast(AI.ERR_KO.no_key); return }
+    // 사진은 먼저 열어 이 폰에 저장한다: 말풍선에 사진이 보이고, 이어서 묻는 말에도 다시 보낼 수 있게
+    let shot = null
+    if (a && a.kind === 'image') {
+      setBusy(true)
+      try { shot = await PH.savePhoto(a.file, date) } catch (e) { setBusy(false); toast((e && e.message) || '사진을 열지 못했어요'); return }
+      setBusy(false)
+    }
+    const userMsg = { r: 'u', t, ts: Date.now(), ...(shot ? { img: shot.id } : a ? { file: { name: a.name, info: a.info } } : {}) }
     // openGym이 바로 읽는 운동 기록이나 식단 기록 파일은 Claude 없이 처리 (API 사용 없음)
     if (a && (a.kind === 'gym' || a.kind === 'nutri') && !t) {
       post([userMsg])
@@ -414,14 +457,17 @@ function Chat({ S, date, setDate }) {
     }
     if (!key) { toast(AI.ERR_KO.no_key); return }
     const prior = AI.chatOf(store().S, date)
-    const history = AI.historyFor(prior)
-    update(st => AI.putChat(st, date, [...prior, { ...userMsg, t: t || (a && a.kind === 'image' ? '(사진)' : '') }]))
+    // 앞서 보낸 사진(최근 2장)은 다시 붙여 보낸다: "이거 몇 kcal야?"처럼 이어서 물어도 Claude가 사진을 본다
+    const shots = new Map()
+    for (const id of AI.photoIdsFor(prior, 2)) { const r = await PH.getPhoto(id); if (r && r.full) shots.set(id, r.full) }
+    const history = AI.historyFor(prior, shots)
+    update(st => AI.putChat(st, date, [...prior, userMsg]))
     if (typeof preset !== 'string') setText('')
     setAtt(null); setExpanded(false); setBusy(true); setWork('')
     ctl.current = new AbortController()
     const add = []
     try {
-      const image = a && a.kind === 'image' ? await AI.prepareImage(a.file) : null
+      const image = shot ? shot.full : null
       const attachment = a && a.kind === 'pdf' ? { kind: 'pdf', name: a.name, data: await FL.readBase64(a.file) }
         : a && (a.kind === 'text' || a.kind === 'gym' || a.kind === 'nutri') ? { kind: 'text', name: a.name, lines: a.lines, digest: a.digest || FL.digestText(a.name, await FL.readText(a.file)) } : null
       const fileText = a && a.kind !== 'image' && a.kind !== 'pdf' ? (a.text || await FL.readText(a.file)) : null
@@ -456,7 +502,7 @@ function Chat({ S, date, setDate }) {
       {key === null && <div className="msg coach"><div className="bub">Claude API 키를 넣으면 여기서 말로 기록할 수 있어요. <b>식단 → 기준</b> 탭의 Claude에서 넣어 주세요.</div></div>}
       {key && !msgs.length && !busy && <div className="msg coach"><div className="bub">{date === today ? '오늘' : dateKo(date)} 기록을 말로 해 주세요.{'\n'}· 점심 현미밥 참치캔 먹었어{'\n'}· 저녁에 계란 하나 뺄게{'\n'}· 오늘 쉬는 날이야{'\n'}· + 버튼: 라벨·인바디 사진, 운동 기록 CSV, 인바디 PDF</div></div>}
       {msgs.map((m, i) => m.r === 'u'
-        ? <div key={i} className="msg user"><div className="bub">{m.t}{m.img ? <>{m.t ? '\n' : ''}<Icon name="camera" /> 사진</> : null}{m.file ? <>{m.t ? '\n' : ''}<Icon name="folder" /> {m.file.name}{m.file.info ? <small className="nt-fi">{m.file.info}</small> : null}</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
+        ? <div key={i} className="msg user"><div className={'bub' + (m.img ? ' nt-phb' : '')}>{m.img ? <ChatPhoto id={m.img} /> : null}{m.img && m.t ? <span className="nt-pht">{m.t}</span> : m.t}{m.file ? <>{m.t ? '\n' : ''}<Icon name="folder" /> {m.file.name}{m.file.info ? <small className="nt-fi">{m.file.info}</small> : null}</> : null}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
         : m.r === 'e'
           ? <div key={i} className="msg coach"><div className="bub err">{m.t}</div><div className="msg-t">{timeKo(m.ts)}</div></div>
           : <div key={i} className="msg coach" style={m.cards && m.cards.length ? full : undefined}>
@@ -497,12 +543,13 @@ function Chat({ S, date, setDate }) {
 function Days({ S, go }) {
   const N = NS.nutriOf(S), today = todayISO()
   const sums = Object.keys(N.days).sort().reverse().map(d => NS.summarizeDay(S, d, today))
-  const week = sums.filter(s => C.dIndex(today) - C.dIndex(s.date) < 7 && s.date <= today)
+  const week7 = sums.filter(s => C.dIndex(today) - C.dIndex(s.date) < 7 && s.date <= today)
+  const week = week7.filter(s => !s.partial)
   const avg = k => week.length ? week.reduce((n, s) => n + s.tot[k], 0) / week.length : null
   const okCount = k => week.filter(s => s.J && s.J[k] && s.J[k].s === 'ok').length
   return <>
     {week.length > 0 && <div className="card">
-      <CardHead icon="chartLine" tint="var(--blue)" eyebrow="최근 7일 평균" title={`기록 ${week.length}일`} />
+      <CardHead icon="chartLine" tint="var(--blue)" eyebrow="최근 7일 평균" title={`기록 ${week.length}일`} sub={week7.length > week.length ? `일부만 기록한 ${week7.length - week.length}일은 빼고` : undefined} />
       <div className="nt-grid n" style={{ marginTop: 12 }}>
         <div><div className="k">칼로리</div><div className="v">{f0(avg('k'))}kcal</div><div className="k"><Mark s="ok" /> {okCount('kcal')}/{week.length}일</div></div>
         <div><div className="k">단백질</div><div className="v">{fx(avg('p'))}g</div><div className="k"><Mark s="ok" /> {okCount('protein')}/{week.length}일</div></div>
@@ -514,7 +561,7 @@ function Days({ S, go }) {
     {N.settings && <KcalTraining S={S} />}
     <Section title="날짜별 기록">
       {!sums.length && <div className="chat-empty" style={{ padding: 14 }}>아직 기록한 날이 없어요.</div>}
-      {sums.map(s => <Row key={s.date} title={<>{dateKo(s.date)} <span className="tag">{NS.TYPE_KO[s.type]}</span></>}
+      {sums.map(s => <Row key={s.date} title={<>{dateKo(s.date)} <span className="tag">{NS.TYPE_KO[s.type]}</span>{s.partial && <> <span className="tag">일부만</span></>}</>}
         subtitle={`${f0(s.tot.k)}kcal · 단백질 ${fx(s.tot.p)}g · 지방 ${fx(s.tot.f)}g · 나트륨 ${f0(s.tot.na)}${s.unk.na ? '+?' : ''} · ${f0(s.tot.cost)}원`}
         value={s.J ? <span className="nt-marks">{['kcal', 'protein', 'fat', 'sodium'].map(k => <Mark key={k} s={s.J[k].s} />)}</span> : ''} accessory="chevron" onClick={() => go(s.date)} />)}
     </Section>
@@ -522,8 +569,8 @@ function Days({ S, go }) {
 }
 
 /**
- * 운동량과 칼로리: 날짜마다 먹은 칼로리와 그날 유지선(기준 탭의 운동일·쉬는 날 값)의 차이, 그날 openGym
- * 운동 볼륨. 새 추정 없이 정해 둔 유지선과 기록만 쓴다 (lib/nutri/stats-extra.js).
+ * 운동량과 칼로리: 날짜마다 먹은 칼로리와 그날 유지선(lib/nutri/energy.js: 생활 계수 × 기초대사량 + 그날
+ * 운동 소모)의 차이, 그날 운동 소모와 openGym 운동 볼륨 (lib/nutri/stats-extra.js).
  */
 function KcalTraining({ S }) {
   const [days, setDays] = useState(14)
@@ -531,18 +578,19 @@ function KcalTraining({ S }) {
   const St = NS.nutriOf(S).settings
   const rows = useMemo(() => SX.kcalVsTraining(S, days, today), [S, days, today])
   const sum = SX.kcalVsTrainingSum(rows)
-  const diffs = rows.filter(r => r.diff != null).map(r => r.diff)
+  const diffs = rows.filter(r => r.diff != null && !r.partial).map(r => r.diff)
   const all = diffs.length ? diffs.reduce((a, b) => a + b, 0) / diffs.length : null
   const ref = St.volumeRef || null
   const shown = rows.filter(r => r.eaten != null || r.vol > 0)
   const maxDiff = Math.max(300, ...shown.map(r => Math.abs(r.diff || 0)))
   const maxVol = Math.max(ref || 0, ...shown.map(r => r.vol))
   const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + f0(Math.abs(v))
+  const ms = EN.modelSummary(EN.energyModel(S, today), today)
   const maint = St.maint || {}
   return <div className="card nt-kt" data-kcal-training>
     <CardHead icon="flame" tint="var(--orange)" eyebrow="운동량과 칼로리"
       title={all != null ? `유지선 대비 평균 ${sign(Math.round(all))}kcal` : '식단 기록이 더 필요해요'}
-      sub={`유지선은 기준 탭의 값: 운동일 ${f0(maint.workout)} · 쉬는 날 ${f0(maint.rest)}kcal`} />
+      sub={ms ? `유지선은 자동 계산: 오늘 쉬는 날 ${f0(ms.rest)} · 운동 1회 +${f0(ms.session)}kcal` : `유지선은 기준 탭의 값: 운동일 ${f0(maint.workout)} · 쉬는 날 ${f0(maint.rest)}kcal`} />
     <Segmented className="nt-kt-seg" value={days} onChange={setDays} options={[{ value: 7, label: '7일' }, { value: 14, label: '14일' }, { value: 28, label: '28일' }]} />
     <div className="nt-grid nt-kt-sum n">
       <div><div className="k">운동일 평균 차이</div><div className="v">{sum.workout != null ? sign(Math.round(sum.workout)) + 'kcal' : '–'}</div><div className="k">{sum.workoutDays}일</div></div>
@@ -552,7 +600,7 @@ function KcalTraining({ S }) {
     {shown.length > 0 && <div className="nt-kt-rows">
       <div className="nt-kt-row nt-kt-hd"><span /><span>먹은 칼로리 · 유지선과 차이</span><span>운동 볼륨</span></div>
       {shown.map(r => <div key={r.date} className="nt-kt-row">
-        <span className="nt-kt-d n">{md(r.date)}<span className="tag">{NS.TYPE_KO[r.type]}</span></span>
+        <span className="nt-kt-d n">{md(r.date)}<span className="tag">{r.partial ? '일부만' : NS.TYPE_KO[r.type]}</span></span>
         <span className="nt-kt-c">
           {r.diff != null ? <>
             <span className="nt-kt-bar" aria-hidden="true"><i className={r.diff < 0 ? 'neg' : 'pos'}
@@ -563,11 +611,11 @@ function KcalTraining({ S }) {
           {r.vol > 0 ? <>
             <span className="nt-kt-bar vol" aria-hidden="true"><i style={{ width: `${r.vol / maxVol * 100}%` }} />
               {ref && <em style={{ left: `${ref / maxVol * 100}%` }} />}</span>
-            <span className="n">{f0(r.vol)}kg</span></> : <span className="dim">운동 없음</span>}
+            <span className="n">{f0(r.vol)}kg{r.ex ? <small> · {f0(r.ex)}kcal</small> : null}</span></> : <span className="dim">운동 없음</span>}
         </span>
       </div>)}
     </div>}
-    <div className="small dim nt-kt-note">차이 = 먹은 칼로리 − 그날 유지선. 운동일 유지선에는 웨이트로 쓰는 칼로리가 들어 있어요. 볼륨은 openGym 운동 기록에서 세트마다 무게×횟수를 더한 값이고, 세로선은 기준 볼륨({f0(ref)}kg)이에요.</div>
+    <div className="small dim nt-kt-note">차이 = 먹은 칼로리 − 그날 유지선. 그날 유지선 = 생활 계수 × 기초대사량 + 그날 운동 소모(볼륨 옆 kcal)이고, 계산 방법은 기준 탭에 있어요. '일부만'인 날은 평균에서 빠져요. 볼륨은 openGym 운동 기록에서 세트마다 무게×횟수를 더한 값이고, 세로선은 기준 볼륨({f0(ref)}kg)이에요.</div>
   </div>
 }
 
@@ -853,7 +901,7 @@ const getP = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o)
 const setP = (o, p, v) => { const ks = p.split('.'); let a = o; for (const k of ks.slice(0, -1)) a = a[k] = Array.isArray(a[k]) ? [...a[k]] : { ...a[k] }; a[ks[ks.length - 1]] = v }
 // 직접 정하는 값: 묶음마다 한 줄로 보이고, 눌러야 고치는 시트가 열린다 (계산값은 고칠 수 없음)
 const GROUPS = [
-  { id: 'kcal', icon: 'flame', tint: 'var(--orange)', title: '칼로리 목표', rows: [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal'], ['maint.workout', '유지선 운동일', 'kcal'], ['maint.rest', '유지선 쉬는 날', 'kcal']] },
+  { id: 'kcal', icon: 'flame', tint: 'var(--orange)', title: '칼로리 목표', rows: [['kcal.workout', '운동일 목표', 'kcal'], ['kcal.rest', '쉬는 날 목표', 'kcal'], ['kcalTol', '허용 (+)', 'kcal']] },
   { id: 'protein', icon: 'bolt', tint: 'var(--purple)', title: '단백질 규칙', rows: [['protein.mult', '하한 = 제지방 ×', null], ['protein.top', '범위 위', 'g'], ['protein.upperMult', '근거 상한 = 제지방 ×', null], ['protein.estErr', '추정 식품 오차 비율', null]] },
   { id: 'fatna', icon: 'heart', tint: 'var(--red)', title: '지방·나트륨 규칙', rows: [['fat.target', '지방 목표', 'g'], ['fat.floorMult', '지방 하한 = 체중 ×', null], ['fat.estErr', '지방 추정 오차 비율', null], ['sodium.max', '나트륨 상한', 'mg'], ['sodium.unknownWarn', '? 있을 때 경고 여유', 'mg'], ['sodium.caution', '나트륨 많음 표시 (평소 양)', 'mg']] },
   { id: 'trend', icon: 'chartLine', tint: 'var(--teal)', title: '적자·체중 추세', rows: [['deficitPerKgFat', '적자 상한 = 체지방 ×', null], ['kcalPerKgFat', '지방 1kg', 'kcal'], ['trend.days', '추세 기간', '일'], ['trend.low', '유지 하한', 'kg/주'], ['trend.high', '상향 기준', 'kg/주'], ['scaleOffset', '집 체중계 보정', 'kg'], ['lossRate.0', '목표 계산 감량 속도 아래', 'kg/주'], ['lossRate.1', '목표 계산 감량 속도 위', 'kg/주']] },
@@ -884,6 +932,7 @@ function Rules({ S }) {
         title="계산값" sub="기준 인바디와 아래 '직접 정하는 값'으로 자동 계산돼요. 여기서는 고칠 수 없어요." />
       <div className="nt-out-g nt-out-card">{derivedRows(St, D, (St.goals || [])[0]).filter(Boolean).map(([k, v, f]) => <div key={k} className="nt-out-r"><span className="k">{k}</span><span className="v n">{v}</span>{f ? <span className="f">{f}</span> : null}</div>)}</div>
     </div>
+    <MaintCard S={S} />
     <Section title="직접 정하는 값 · 눌러서 고쳐요" footer="기준을 바꾸면 지난 날을 포함해 모든 날이 새 기준으로 다시 판정돼요. 기준 인바디는 몸 탭에서 '기준으로 삼기'로 바꿔요.">
       {GROUPS.map(g => <Row key={g.id} icon={g.icon} iconTint={g.tint} title={g.title} subtitle={groupSummary(St, g)} accessory="chevron" onClick={() => openSheet(close => <GroupSheet g={g} close={close} />)} />)}
     </Section>
@@ -895,6 +944,95 @@ function Rules({ S }) {
       <Row icon="download" iconTint="var(--green)" title="가져오기" subtitle="같은 날짜는 파일 쪽으로 바꿔요" accessory="chevron" onClick={pick.open} />
     </Section>
     {pick.input}
+  </>
+}
+
+/* ---------------- 유지선 (lib/nutri/energy.js) ---------------- */
+
+// 생활 계수는 늘 같은 자릿수로 (1.20처럼): 바뀌는 값이라 자릿수가 흔들리지 않게
+const fixed = (x, d) => (x == null || isNaN(x) ? '?' : Number(x).toFixed(d))
+const kTxt = m => m.basis === 'weight' ? `${fixed(m.k, 1)}kcal/kg` : fixed(m.k, 2)
+const fmtSE = (v, se, d = 0) => se != null ? `${d ? fixed(v, d) : f0(v)} ± ${d ? fixed(se, d) : f0(se)}` : (d ? fixed(v, d) : f0(v))
+
+/** 유지선 계산값과 근거. 계산은 기록이 쌓일 때마다 자동으로, 사람이 정하는 것은 시작값뿐이다. */
+function maintRows(m, St) {
+  const bm = { ...EN.BMR_DEFAULT, ...((St && St.bmr) || {}) }
+  const basis = m.basis === 'weight'
+    ? ['체중 (기초대사량 대신)', `${fx(m.bmr)}kg`, '인바디가 없어서 체중 1kg당 값으로 계산해요']
+    : ['기초대사량', `${f0(m.bmr)}kcal`, `${bm.a} + ${bm.b} × 제지방 ${fx(m.ffm)}kg (${md(m.ffmFrom)} 인바디)`]
+  const c = m.cal
+  const rows = [basis]
+  if (c) {
+    rows.push(['생활 계수', m.basis === 'weight' ? `${fmtSE(m.k, m.kSE, 1)}kcal/kg` : fmtSE(m.k, m.kSE, 2),
+      `(관찰 유지선 − 그 기간 운동 소모 평균 ${f0(c.eMean)}) ÷ 기간 ${m.basis === 'weight' ? '체중' : '기초대사량'} 평균 ${m.basis === 'weight' ? fx(c.bMean) + 'kg' : f0(c.bMean)}`])
+    rows.push(['관찰 유지선', `${fmtSE(c.tdee, c.tdeeSE)}kcal`, `${md(c.from)}~${md(c.to)} 섭취 평균 ${f0(c.intake)} ${c.store <= 0 ? '+ 몸에서 빠진' : '− 몸에 쌓인'} 에너지 ${f0(Math.abs(c.store))}/일 · ±는 체중 추세의 흔들림만`])
+    rows.push(['체중 추세 · 나눈 방법', `주 ${C.sg(c.weekKg)}kg`, c.split.how === 'inbody'
+      ? `인바디 제지방 추세 주 ${C.sg(c.split.leanWeekKg)}kg(${md(c.split.from)}~${md(c.split.to)}, ${c.split.n}번), 나머지는 체지방 · kg당 체지방 9,440, 제지방 1,816kcal`
+      : `Forbes 식: 체지방 ${fx(c.split.fm)}kg${c.split.fmHow === 'bmi' ? '(BMI·나이·성별로 추정)' : ''}이라 체중 변화의 ${Math.round(c.split.leanShare * 100)}%를 제지방으로 · kg당 체지방 9,440, 제지방 1,816kcal`])
+  } else {
+    const s = m.seed
+    rows.push(['생활 계수', kTxt(m),
+      `시작값: (평균 유지선 ${f0(s.kcal)} − 운동 ${f0(s.perSession)} × 주 ${fx(s.perWeek)}회 ÷ 7) ÷ ${md(s.end)} ${m.basis === 'weight' ? '체중 ' + fx(s.bmr) + 'kg' : '기초대사량 ' + f0(s.bmr)}`])
+  }
+  rows.push(['운동 1회 소모', `약 ${f0(m.session)}kcal`, m.sessionBy === 'seed'
+    ? (c ? '시간이 있는 운동 기록이 없어서 시작값으로' : '첫 보정 전이라 시작값으로 (첫 보정부터 운동 시간으로 계산)')
+    : `(MET 5 − 1) × 체중 × 운동 시간 ${m.medianMin}분 (시간이 있는 최근 운동의 중앙값) · 기록마다 그 운동의 시간으로`])
+  if (m.next) rows.push(['다음 보정까지', `식단 ${m.next.diet}/${m.next.needDiet}일 · 체중 ${m.next.weigh}/${m.next.needWeigh}번`,
+    `${md(m.next.from)}~${md(m.next.to)} (오늘 빼고 28일)${m.next.why === 'odd' ? ' · 이 기간 값이 보통 범위 밖이라 쓰지 않았어요: 체중·식단 기록을 확인해 주세요'
+      : m.next.why === 'fat' ? ' · 체지방량을 몰라 나눌 수 없어요: 인바디나 설정의 성별·출생 연도가 필요해요'
+      : m.next.skip && (m.next.skip.partial + m.next.skip.unknown + m.next.skip.empty) ? ` · 뺀 날: ${[m.next.skip.partial && `일부만 ${m.next.skip.partial}`, m.next.skip.unknown && `칼로리 모르는 항목 ${m.next.skip.unknown}`, m.next.skip.empty && `기본 포함만 ${m.next.skip.empty}`].filter(Boolean).join(', ')}일` : ''}`])
+  else if (c) rows.push(['보정', '최근 28일로 맞춤', `${md(c.from)}~${md(c.to)} · 식단 ${c.diet}일 · 체중 ${c.weigh}번 (조건: 식단 ${EN.CAL.diet}일, 체중 ${EN.CAL.weigh}번)`])
+  return rows
+}
+
+function MaintCard({ S }) {
+  const today = todayISO()
+  const m = EN.modelSummary(EN.energyModel(S, today), today)
+  return <div className="card" data-maint>
+    <CardHead icon="flame" tint="var(--orange)" eyebrow={m ? (m.source === 'calibrated' ? `유지선 · 기록으로 보정 (${md(m.cal.from)}~${md(m.cal.to)})` : '유지선 · 시작값으로 계산 중') : '유지선'}
+      title={m ? `오늘 쉬는 날 ${f0(m.rest)} · 운동일 약 ${f0(m.workout)}kcal` : '계산할 자료가 없어요'}
+      sub={m ? `그날 유지선 = 생활 계수 ${kTxt(m)} × ${m.basis === 'weight' ? '체중' : '기초대사량'} + 그날 운동 소모. 인바디·체중·운동·식단이 쌓이면 자동으로 다시 계산돼요.` : '인바디나 체중 기록, 아래 시작값이 있어야 해요.'} />
+    {m && <div className="nt-out-g nt-out-card">{maintRows(m, NS.nutriOf(S).settings).map(([k, v, f]) => <div key={k} className="nt-out-r"><span className="k">{k}</span><span className="v n">{v}</span>{f ? <span className="f">{f}</span> : null}</div>)}</div>}
+    <div className="sect-b" style={{ marginTop: 12 }}>
+      <Row icon="pencil" iconTint="var(--acc)" title="시작값" subtitle={m ? `평균 유지선 ${f0(m.seed.kcal)} · 운동 ${f0(m.seed.perSession)} × 주 ${fx(m.seed.perWeek)}회 · ${md(m.seed.end)}까지${m.seed.explicit ? '' : ' (예전 유지선에서)'}` : '넣어 주세요'}
+        accessory="chevron" onClick={() => openSheet(close => <SeedSheet close={close} />)} />
+    </div>
+  </div>
+}
+
+function SeedSheet({ close }) {
+  const S0 = store().S, today = todayISO()
+  const cur = EN.seedInput(NS.nutriOf(S0).settings)
+  const M0 = EN.energyModel(S0, today)
+  const [kcal, setKcal] = useState(cur.kcal)
+  const [per, setPer] = useState(cur.perSession)
+  const [wk, setWk] = useState(cur.perWeek)
+  const [end, setEnd] = useState(cur.end || (M0 && M0.seed.end) || today)
+  const ok = kcal > 0 && per != null && per >= 0 && wk != null && wk >= 0 && wk <= 14 && !!end
+  const p = useMemo(() => ok ? EN.previewSeed(S0, { kcal, perSession: per, perWeek: wk, end }, today) : null, [ok, kcal, per, wk, end, S0, today])
+  const save = () => {
+    if (!ok) return
+    setSettings(o => ({ ...o, energy: { ...(o.energy || {}), seed: { kcal, perSession: per, perWeek: wk, end } } }))
+    close(); toast('시작값을 바꿨어요. 모든 날의 유지선이 다시 계산돼요.')
+  }
+  const sd = p && p.seed
+  return <>
+    <h3>유지선 시작값</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>체중이 거의 그대로였던 기간의 하루 평균 섭취(관찰한 유지선)를 넣어 주세요. 그 기간에 운동했다면 1회 소모와 주당 횟수를 넣으면 운동분을 빼고 계산해요. 식단·체중 기록이 쌓이면 앱이 기록으로 다시 맞추고, 그 전까지 이 값을 써요.</div>
+    <label className="measure-date"><span>그 기간 마지막 날</span><DateField value={end} max={today} onChange={setEnd} label="그 기간 마지막 날" /></label>
+    <div className="measure-form">
+      <NumIn wide label="관찰한 평균 유지선" unit="kcal/일" value={kcal} onChange={setKcal} decimal={false} />
+      <NumIn label="그때 운동 1회 소모" unit="kcal" value={per} onChange={setPer} decimal={false} />
+      <NumIn label="그때 주당 운동" unit="회" value={wk} onChange={setWk} />
+    </div>
+    <Computed title="이 시작값이면" rows={p && sd && sd.k != null ? [
+      [p.M.basis === 'weight' ? '그날 체중' : '그날 기초대사량', p.M.basis === 'weight' ? `${fx(sd.B)}kg` : `${f0(sd.B)}kcal`, p.M.basis === 'weight' ? '인바디가 없어서 체중으로' : `제지방 ${fx(sd.ffm)}kg (${md(sd.ffmDate)} 인바디)`],
+      ['시작 생활 계수', p.M.basis === 'weight' ? `${fixed(sd.k, 1)}kcal/kg` : fixed(sd.k, 2), `(${f0(kcal)} − ${f0(per)} × ${fx(wk)} ÷ 7) ÷ ${p.M.basis === 'weight' ? fx(sd.B) : f0(sd.B)}`],
+      p.M.source === 'seed' && p.rest && ['오늘 쉬는 날 유지선', `${f0(p.rest.total)}kcal`, p.rest.ffm != null ? `제지방 ${fx(p.rest.ffm)}kg 기준` : null],
+      p.M.source === 'seed' && p.workout && ['오늘 운동일 유지선', `${f0(p.workout.total)}kcal`, `운동 1회 +${f0(p.workout.ex)}`],
+      p.M.source === 'calibrated' && ['지금', '기록으로 보정한 값을 써요', '시작값은 보정할 기록이 모자랄 때 써요'],
+    ] : [['결과', '값을 모두 넣어 주세요']]} />
+    <SheetEnd onSave={save} disabled={!ok} close={close} />
   </>
 }
 
