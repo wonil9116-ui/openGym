@@ -485,7 +485,7 @@ function Chat({ S, date, setDate }) {
     } catch (e) {
       const code = e && e.code
       if (e && ((e.cards && e.cards.length) || e.partial)) add.push({ r: 'a', t: ((e.partial || '') + (code === 'cancelled' ? '\n(멈췄어요)' : '')) || '기록은 반영됐어요.', ts: Date.now(), cards: e.cards || [] })
-      if (code !== 'cancelled') add.push({ r: 'e', t: AI.ERR_KO[code] ? AI.ERR_KO[code] + (code === 'bad_request' && e.message ? ` (${String(e.message).slice(0, 160)})` : '') : (e && e.message && !e.code ? e.message : '답을 받지 못했어요. 다시 보내 주세요.'), ts: Date.now() })
+      if (code !== 'cancelled') add.push({ r: 'e', t: AI.ERR_KO[code] ? AI.ERR_KO[code] + ((code === 'bad_request' || code === 'network') && e.message && e.message !== code ? ` (${code === 'network' ? '자세히: ' : ''}${String(e.message).slice(0, 160)})` : '') : (e && e.message && !e.code ? e.message : '답을 받지 못했어요. 다시 보내 주세요.'), ts: Date.now() })
     } finally {
       post(add)
       setBusy(false); ctl.current = null

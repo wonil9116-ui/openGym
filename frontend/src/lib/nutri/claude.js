@@ -51,9 +51,16 @@ export function pickModel(setting, text, hasImage) {
   if (m === 'haiku' || m === 'sonnet') return MODELS[m]
   if (/^claude-/.test(m)) return m
   if (hasImage) return MODELS.sonnet
-  return /인바디|분석|점검|왜|어때|어떻게|목표|추세|정리|비교|평가|조언|추천|요약|설명|찾아|검색/.test(text || '') ? MODELS.sonnet : MODELS.haiku
+  // 식당·배달 메뉴처럼 목록에 없어 찾아봐야 할 음식도 Sonnet
+  return /인바디|분석|점검|왜|어때|어떻게|목표|추세|정리|비교|평가|조언|추천|요약|설명|찾아|검색|식당|외식|밖에서|사\s?먹|배달|포장|메뉴/.test(text || '') ? MODELS.sonnet : MODELS.haiku
 }
-const webSearchToolFor = model => /haiku-4|claude-3/.test(model) ? 'web_search_20250305' : 'web_search_20260209'
+// 웹 검색은 Claude가 직접 부르는 것만(allowed_callers direct). 20260209의 기본값인 동적 필터링은
+// 검색 결과를 코드 실행으로 거르느라 한 번이 오래 걸리고, 영양값 몇 개 찾는 데는 필요 없다.
+export function webSearchTool(model) {
+  return /haiku-4|claude-3/.test(model)
+    ? { type: 'web_search_20250305', name: 'web_search', max_uses: 3 }
+    : { type: 'web_search_20260209', name: 'web_search', max_uses: 3, allowed_callers: ['direct'] }
+}
 
 /* ---------------- 시스템 프롬프트 ---------------- */
 
@@ -68,7 +75,7 @@ function stableRules(S) {
 
 [꼭 지킬 것]
 1. 기록·수정은 반드시 도구로 해. 말로만 "기록했어요" 하지 마. 여러 개는 한 번의 edit_day 호출에 모아.
-2. 숫자를 지어내지 마. 영양값은 음식 목록과 도구 결과에 있는 것만 써. 목록에 없는 음식은 사용자가 준 값으로 custom 기록하고, 모르는 값은 null(화면에 '?')로 남겨.${web ? ' 제품 영양성분이나 가격은 웹 검색으로 찾아도 돼: 찾은 값만 쓰고 어느 사이트인지 말해. 찾아도 없으면 모른다고 하고 라벨 사진을 부탁해.' : ' 너는 웹 검색을 못 해: 모르는 값은 라벨 사진이나 정보를 부탁해.'}
+2. 숫자를 지어내지 마. 영양값은 음식 목록, 도구 결과, 사용자가 준 값${web ? ', 웹 검색으로 찾은 값' : ''}만 써.${web ? ` 목록에 없는 음식(식당·배달·외식 메뉴, 새 제품)은 사용자에게 묻기 전에 먼저 웹 검색으로 찾아. 믿는 순서: 프랜차이즈·제조사 공식 영양표 > 식약처 식품영양성분 DB(외식은 1인분 값) > fatsecret 같은 영양 DB. 찾은 값으로 custom 기록하고 est true, 어느 사이트의 몇 g(1인분) 기준인지 한 줄로 말해(식당 메뉴는 집마다 양이 달라 추정치라는 것도). 이미 '?'로 남은 항목은 change의 set으로 채워. 여러 곳을 찾아도 없을 때만 null(화면에 '?')로 두고 양이나 라벨 사진을 부탁해.` : ' 목록에 없는 음식은 사용자가 준 값으로 custom 기록하고, 모르는 값은 null(화면에 \'?\')로 남겨. 너는 웹 검색을 못 해: 모르는 값은 라벨 사진이나 정보를 부탁해.'}
 3. 조정안(무엇을 더 먹어라/빼라, 칼로리를 바꿔라)은 사용자가 물을 때만 말해.
 4. 합계 표와 판정(✅⚠️❌)은 화면 카드가 자동으로 보여줘. 표를 다시 그리거나 합계 숫자를 줄줄이 쓰지 말고, 무엇을 기록·수정했는지와 ❌·⚠️가 있으면 그 이유를 1~3문장으로만 말해. 마크다운 표 금지.
 5. 해요체로 짧고 담백하게.
@@ -192,9 +199,10 @@ export const TOOL_DEFS = [
       day_type: { type: 'string', enum: ['workout', 'rest', 'auto'] },
       partial: { type: 'boolean', description: '그날 먹은 것을 다 기록하지 못했으면 true(유지선 보정과 평균에서 빠짐), 다 채웠으면 false' },
       add: { type: 'array', items: { type: 'object', properties: { food_id: { type: 'string' }, qty: { type: 'number', description: 'g 음식은 그램, ml은 ml, 나머지는 개수' }, meal: { type: 'string', enum: MEALS },
-        custom: { type: 'object', description: '목록에 없을 때만. 모르는 값은 null', properties: { name: { type: 'string' }, unit: { type: 'string' }, p: nullNum, c: nullNum, f: nullNum, k: nullNum, na: nullNum, cost: nullNum, est: { type: 'boolean', description: '추정값이면 true' }, note: { type: 'string' } } } } } },
+        custom: { type: 'object', description: '목록에 없을 때만. 웹 검색으로 찾은 값이면 est true, 모르는 값은 null', properties: { name: { type: 'string' }, unit: { type: 'string' }, p: nullNum, c: nullNum, f: nullNum, k: nullNum, na: nullNum, cost: nullNum, est: { type: 'boolean', description: '추정값이면 true' }, note: { type: 'string' } } } } } },
       remove: { type: 'array', items: { type: 'string' }, description: '지울 item_id' },
-      change: { type: 'array', items: { type: 'object', properties: { item_id: { type: 'string' }, qty: { type: 'number' }, meal: { type: 'string', enum: MEALS } } } } } } },
+      change: { type: 'array', items: { type: 'object', properties: { item_id: { type: 'string' }, qty: { type: 'number' }, meal: { type: 'string', enum: MEALS },
+        set: { type: 'object', description: '목록에 없는 항목(custom)의 값 채우기·고치기. 예: ?로 남은 값을 검색으로 찾았을 때. 목록 음식에는 못 씀', properties: { name: { type: 'string' }, p: nullNum, c: nullNum, f: nullNum, k: nullNum, na: nullNum, cost: nullNum, est: { type: 'boolean', description: '추정값이면 true' }, note: { type: 'string' } } } } } } } } },
   { name: 'get_days', description: '여러 날의 식단 합계와 판정을 읽기. 비교·요약 질문에.',
     input_schema: { type: 'object', properties: { dates: { type: 'array', items: { type: 'string' } } }, required: ['dates'] } },
   { name: 'food', description: '식품 다루기. action: check(라벨 점검만, 저장 안 함) · add(새 식품 저장) · update(값·가격 변경) · alias(별칭 추가). check/add는 name, unit, per, p, c, f, k, na, 가격(price 또는 pack_price+pack_units) 필요.',
@@ -451,14 +459,33 @@ export const ERR_KO = {
   credit: 'API 크레딧이 없어요. Claude 설정 → 결제(Billing)에서 Max 월 크레딧이 연결됐는지, Console 잔액을 확인해 주세요.',
   rate: '요청이 잠깐 많아요. 조금 뒤에 다시 보내 주세요.',
   overloaded: 'Claude 서버가 바빠요. 조금 뒤에 다시 보내 주세요.',
-  network: '인터넷 연결을 확인해 주세요.',
+  network: '연결이 끊겨 답을 받지 못했어요(세 번 보내 봄). 인터넷 연결을 확인하고 다시 보내 주세요.',
   cancelled: '멈췄어요.',
   daily: '오늘 대화 한도에 닿았어요. 기준 탭 → Claude에서 하루 한도를 바꿀 수 있어요.',
   bad_request: '요청을 보내지 못했어요.',
   refusal: 'Claude가 이 요청에는 답하지 않았어요. 표현을 바꿔 주세요.',
 }
 
-async function callApi(key, body, signal) {
+// 연결이 끊기거나 서버가 잠깐 바쁘면 기다렸다 다시 보낸다. 답이 오기 전에는 폰에서 바뀐 것이 없어 다시 보내도 안전하다.
+export const RETRY = { waits: [1500, 4000] }
+const RETRY_CODES = ['network', 'overloaded']
+function waitFor(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(new ClaudeError('cancelled'))
+    const t = setTimeout(resolve, ms)
+    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(new ClaudeError('cancelled')) }, { once: true })
+  })
+}
+async function callApi(key, body, signal, onRetry) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await callOnce(key, body, signal) } catch (e) {
+      if (!(e instanceof ClaudeError) || !RETRY_CODES.includes(e.code) || attempt >= RETRY.waits.length) throw e
+      onRetry && onRetry(attempt + 1, e)
+      await waitFor(RETRY.waits[attempt], signal)
+    }
+  }
+}
+async function callOnce(key, body, signal) {
   let res
   try {
     res = await nativeFetch(API_URL, { method: 'POST', signal, body: JSON.stringify(body),
@@ -496,7 +523,7 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
     { type: 'text', text: stableRules(S), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: liveContext(S, date) },
   ]
-  const tools = [...TOOL_DEFS, ...(web ? [{ type: webSearchToolFor(model), name: 'web_search', max_uses: 3 }] : [])]
+  const tools = [...TOOL_DEFS, ...(web ? [webSearchTool(model)] : [])]
   const doc = attachment && attachment.kind === 'pdf'
     ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: attachment.data }, title: attachment.name }]
     : attachment && attachment.kind === 'text'
@@ -518,7 +545,8 @@ export async function ask({ key, get, update, date, text, image, attachment, imp
   let first = true
   try {
   for (let turn = 0; turn < 10; turn++) {
-    const data = await callApi(key, { model, max_tokens: 2048, system, tools, messages }, signal)
+    const data = await callApi(key, { model, max_tokens: 2048, system, tools, messages }, signal,
+      (n, e) => status && status((e.code === 'network' ? '연결이 끊겨 다시 보내는 중' : '서버가 바빠 다시 보내는 중') + ` (${n + 1}번째)…`))
     update(s => addUsage(s, model, data.usage || {}, { message: first, date: todayISO() })); first = false
     const blocks = data.content || []
     for (const b of blocks) {

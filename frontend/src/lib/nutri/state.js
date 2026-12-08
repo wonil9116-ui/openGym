@@ -122,7 +122,8 @@ export function summarizeDay(S, date, today = todayISO()) {
 
 /**
  * 손으로든 Claude 도구로든 하루를 고치는 한 가지 방법. S는 읽기만 하고, 바뀐 하루를 돌려준다.
- * input: { date, day_type, add: [{ food_id, qty, meal, custom }], remove: [item_id], change: [{ item_id, qty, meal }] }
+ * input: { date, day_type, add: [{ food_id, qty, meal, custom }], remove: [item_id], change: [{ item_id, qty, meal, set }] }
+ * set: 목록에 없는 항목의 값 { name, p, c, f, k, na, cost, est, note } (목록 음식은 못 바꿈)
  */
 export function applyDayEdit(S, input, curDate) {
   const date = validDate(input.date) || curDate
@@ -143,6 +144,16 @@ export function applyDayEdit(S, input, curDate) {
       for (const k of ['na', 'cost']) if (it[k] != null) it[k] = Math.round(it[k] * m)
       it.qty = qty; it.meal = meal
     } else it.meal = meal
+    // 목록에 없는 항목(custom)의 값 채우기·고치기: 모르던 값(?)을 검색으로 찾았을 때 등
+    if (c.set && typeof c.set === 'object') {
+      const cur = day.items[i], s = c.set
+      if (cur.food) throw new Error(`목록 음식(${cur.name})은 값을 직접 바꿀 수 없어요. 식품 값은 food update로 고쳐요`)
+      if (s.name) cur.name = String(s.name).slice(0, 60)
+      for (const k of ['p', 'c', 'f', 'k']) if (k in s) { const v = C.num(s[k]); cur[k] = v == null ? null : C.r1(v) }
+      for (const k of ['na', 'cost']) if (k in s) { const v = C.num(s[k]); cur[k] = v == null ? null : Math.round(v) }
+      if ('est' in s) cur.est = s.est ? ['p', 'c', 'f', 'k', 'na'] : []
+      if (s.note != null) cur.note = String(s.note).slice(0, 200)
+    }
     log.push('수정 ' + day.items[i].name)
   }
   for (const a of input.add || []) {
