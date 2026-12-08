@@ -16,6 +16,8 @@ openGym v1.4.6에 **식단 탭**을 더한 개인 빌드예요. 원래 openGym �
   - 보낸 사진은 말풍선에 보이고 누르면 크게 열려요. 사진은 이 폰(IndexedDB)에만 두고 대화 기록·백업에는 사진 id만 들어가요. 같은 날 이어서 묻는 말에는 최근 사진 2장을 Claude에게 다시 보내요. 하루가 지나면 작은 사본만 남겨요.
   - 사진과 PDF는 고르자마자 한 번만 읽어 사본을 만들어 둬요. 안드로이드에서는 고른 파일을 나중에 다시 읽으면 실패할 때가 있어서예요(미리 보기는 되는데 보낼 때 '사진을 열지 못했어요').
   - 세로로 긴 사진(표 캡처 등)은 너비를 살려 위에서부터 겹치는 조각 최대 4개로 보내요. 한 장으로 줄이면 작은 숫자를 읽기 어려워서예요.
+  - 음식 목록에 없는 음식(식당·배달 메뉴, 새 제품)은 Claude가 묻기 전에 먼저 웹 검색으로 찾아 추정치로 넣고 출처와 1인분 기준을 말해요(공식 영양표 > 식약처 DB > 영양 DB). 이미 '?'로 남은 항목은 그 자리에서 값을 채워요. 이런 말은 Sonnet이 맡아요.
+  - 웹 검색은 Claude가 직접 하는 검색만 써요(코드 실행으로 결과를 거르는 동적 필터링은 끔: 한 번에 오래 걸려서). 연결이 끊기거나 서버가 바쁘면 두 번 더 보내 보고(1.5초, 4초 뒤), 그래도 안 되면 폰이 알려준 이유를 같이 보여줘요.
   - 다른 앱의 운동 기록 CSV(Strong, Hevy, FitNotes, 한국 운동 앱 등)는 openGym 가져오기 화면이 바로 열려요. Claude를 쓰지 않아요.
   - 한글 운동 이름도 openGym 운동 목록에 연결돼요. 실제 내보내기에서 하나씩 확인한 이름은 정해 둔 운동으로, 나머지는 영어로 옮겨 openGym의 이름 맞추기로 찾아요. 모르는 낱말이 있는 이름은 억지로 맞추지 않고 '확인하고 고르기'에 남겨요.
   - UTC로 적힌 시간(…Z)은 폰의 시간대로 바꿔 읽어요. 그대로 읽으면 한국 아침 운동이 하루 앞 날짜로 들어가요.
@@ -68,6 +70,7 @@ openGym v1.4.6에 **식단 탭**을 더한 개인 빌드예요. 원래 openGym �
 - `frontend/src/lib/nutri/claude.js`: Messages API, 도구, 사용량
 - `frontend/src/lib/nutri/energy.js`: 유지선 자동 계산 (테스트: `energy.test.js`)
 - `frontend/src/lib/nutri/photos.js`: AI 탭 사진 저장 (테스트: `photos.test.js`)
+- `frontend/src/lib/nutri/claude.js`: AI 탭 요청·규칙·도구 (테스트: `claude.test.js`)
 - `frontend/src/lib/nutri/ko-exercises.js`: 한글 운동 이름 → openGym 운동 목록 (테스트: `ko-exercises.test.js`)
 - `frontend/src/lib/nutri/stats-extra.js`: 3대 운동과 합계, 날짜별 강도·시간, 인바디 추이, 운동량과 칼로리 (테스트: `stats-extra.test.js`)
 - `frontend/src/lib/nutri/workout-import.js`: 예전 가져오기 바꿔 넣기, Claude의 운동 기록 가져오기 요약 (테스트: `workout-import.test.js`)
