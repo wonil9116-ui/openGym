@@ -55,12 +55,21 @@ jobs:
       - name: APK 만들기
         working-directory: frontend/android
         run: |
-          set -eu
+          set -euo pipefail
           BASE="$(sed -n 's/^ *versionCode \([0-9]*\).*/\1/p' app/build.gradle | sed -n 1p)"
           [ -n "$BASE" ] || { echo "versionCode를 app/build.gradle에서 못 읽었어요" >&2; exit 1; }
           VC=$((BASE * 1000 + GITHUB_RUN_NUMBER))
           echo "VC=$VC" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon assembleDietRelease -PdietVersionCode=$VC 2>&1 | tee ../../logs/gradle.log
+          # Maven Central이 GitHub 러너에 429(Too Many Requests)로 답할 때가 있어요(12/17 두 번).
+          # Google이 운영하는 Maven Central 사본을 먼저 묻고, 없는 것은 원래 저장소에서 받아요.
+          cat > "$RUNNER_TEMP/central-mirror.gradle" <<'EOF'
+          def central = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          allprojects {
+              buildscript.repositories.maven { url central }
+              repositories.maven { url central }
+          }
+          EOF
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/central-mirror.gradle" assembleDietRelease -PdietVersionCode=$VC 2>&1 | tee ../../logs/gradle.log
       - name: 서명
         env:
           KS_PASS: ${{ secrets.DIET_KEYSTORE_PASSWORD }}
