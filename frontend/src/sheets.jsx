@@ -121,7 +121,7 @@ import { joinSessionNoProg } from './lib/session-noprog.js'
 import { buildCombinedEntries, deriveSessionName } from './lib/session-merge.js'
 import { leadEntries } from './lib/leftovers.js'
 import { workoutsOn, backfillStart, backfillEnd, completeBackfill, historyAsOf, sessionHistory } from './lib/backfill.js'
-import { moveWorkout, sameWorkout, startTimeOf, durationMinOf, setWorkoutDuration, rebuildPrHistory, MAX_DURATION_MIN, endsInFuture } from './lib/workout-date.js'
+import { moveWorkout, sameWorkout, startTimeOf, durationMinOf, setWorkoutDuration, rebuildPrHistory, MAX_DURATION_MIN, endsInFuture, endTimeOf, spanMinutes, retimeSession } from './lib/workout-date.js'
 import { editCompletedSession, editLeftEmpty, editedRecord, editChangesNothing } from './lib/session-edit.js'
 import { stampWorkout } from './lib/sync-merge.js'
 import { hrLabel } from './lib/heart-rate.js'
@@ -255,6 +255,23 @@ function MenuSheet({ title, titleClass = '', subtitle, items, sections, close })
 }
 export function menuSheet(opts) {
   ui().openSheet(close => <MenuSheet {...opts} close={close} />)
+}
+
+// kg or lb for the whole profile, with its two honest choices (issue #22): convert every stored
+// weight, or keep the numbers and only change the label. Closing the menu leaves the unit as it
+// was. Settings → Weight unit and the workout's settings sheet (diet fork) both ask through it.
+export function askUnitSwitch(to) {
+  const from = S().unit === 'lb' ? 'lb' : 'kg'
+  if (to === from) return
+  const setUnit = useStore.getState().setUnit
+  menuSheet({
+    title: t('Convert to {0}?', to),
+    subtitle: t('Every stored weight (logged sets, working weights, routine targets, body weight, bar weights) is in {0}. Convert the numbers, or keep them and only change the label?', from),
+    items: [
+      { icon: 'calculator', label: t('Convert the numbers'), onClick: () => setUnit(to) },
+      { icon: 'pencil', label: t('Keep the numbers, change the label'), onClick: () => setUnit(to, { convert: false }) },
+    ],
+  })
 }
 
 // Themed replacement for window.confirm — callback-based (no blocking).
@@ -3691,6 +3708,66 @@ function WorkoutDurationEdit({ w, onDone, close }) {
 }
 export const workoutDurationSheet = (w, onDone) => ui().openSheet(close => <WorkoutDurationEdit w={w} onDone={onDone} close={close} />)
 
+// Date, start and end in one sheet (diet fork): "when was this" is one question. Opened from the
+// date row at the top of the workout detail and of the workout editor, which used to say the date
+// could not change. An end before the start is the next day (a session past midnight). Saved at
+// once, not with the editor's Save: the move re-files history and rebuilds the badges either way.
+function WorkoutWhenEdit({ w, onDone, close }) {
+  const [date, setDate] = useState(w.d)
+  const [start, setStart] = useState(startTimeOf(w))
+  const [end, setEnd] = useState(endTimeOf(w))
+  const today = todayISO()
+  const minutes = spanMinutes(start, end)
+  const save = () => {
+    if (!date || date > today) { toast(t('Pick a day up to today')); return }
+    if (!(minutes >= 1)) { toast(t('Enter how long it took (at least 1 minute).')); return }
+    if (!(S().workouts || []).some(x => sameWorkout(x, w))) { close(); return }
+    if (endsInFuture(date, start, minutes)) { toast(t('That’s still in the future. Try an earlier start.')); return }
+    const moved = date !== w.d || start !== startTimeOf(w)
+    let changed = false
+    update(s => {
+      const next = retimeSession(s.workouts, w, date, start, minutes)
+      if (!next) return
+      s.workouts = next
+      changed = true
+      // The editor open on this workout reads "last time" from its own date (backfill.js): it
+      // follows the record, and its Save keeps the record's date, start and end anyway.
+      const rec = s.active?.editingWorkoutId != null ? editedRecord(s) : null
+      if (rec) Object.assign(s.active, { d: rec.d, start: rec.start, end: rec.end })
+    })
+    close()
+    if (!changed) return
+    onDone && onDone()
+    toast(moved ? t('Workout moved') : t('Duration changed'))
+  }
+  return <>
+    <h3>{t('Change date & time')}</h3>
+    <Row icon="calendar" title={t('Date')}>
+      <DateField compact value={date} max={today} onChange={setDate} label={t('Date')} /></Row>
+    <Row icon="clock" title={t('Start time')}>
+      <input type="time" className="timef" value={start} aria-label={t('Start time')} onChange={e => e.target.value && setStart(e.target.value)} /></Row>
+    <Row icon="clock" title={t('End time')}>
+      <input type="time" className="timef" value={end} aria-label={t('End time')} onChange={e => e.target.value && setEnd(e.target.value)} /></Row>
+    <div className="small dim" data-when-length style={{ margin: '8px 4px 0' }}>
+      {minutes >= 1 ? t('Session length') + ' · ' + fmtDur(minutes * 60000) : t('Enter how long it took (at least 1 minute).')}</div>
+    <div style={{ height: 18 }} />
+    <Button variant="primary" onClick={save}>{t('Save')}</Button>
+  </>
+}
+export const workoutWhenSheet = (w, onDone) => ui().openSheet(close => <WorkoutWhenEdit w={w} onDone={onDone} close={close} />)
+
+// The date, the start and end, and the length of a saved session, as one tappable line with a
+// pencil: the way in to the sheet above. `onBefore` runs first (the detail sheet's note flush).
+export function WorkoutWhenRow({ w, onDone, onBefore }) {
+  const timed = Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start
+  const clock = Number.isFinite(w.start) ? (timed ? fmtClock(w.start) + '–' + fmtClock(w.end) : fmtClock(w.start)) : null
+  const text = [fmtDate(w.d, true), ...(clock ? [clock] : []), ...durPart(w.end - w.start)].join(' · ')
+  return <button type="button" className="wd-when" data-when-row aria-label={t('Change date & time') + ': ' + text}
+    onClick={() => { onBefore && onBefore(); workoutWhenSheet(w, onDone) }}>
+    <Icon name="calendar" /><span className="grow">{text}</span><Icon name="pencil" className="wd-when-edit" />
+  </button>
+}
+
 function WorkoutDetail({ w, close, again }) {
   const noteRef = useRef(null)
   const onNoteFocus = useSheetKeyboard(noteRef)
@@ -3874,7 +3951,8 @@ function WorkoutDetail({ w, close, again }) {
     {/* The estimated active energy (lib/active-energy.js, #1368): the number Apple Health and Health
         Connect get, marked as an estimate with ≈ since no watch measured it. The body weight it used
         follows in brackets unless it is the workout's own, which the line already shows. */}
-    <div className="muted small" style={{ marginBottom: 12 }}>{[fmtDate(w.d, true), ...(workoutGymLabel(st, w) ? [workoutGymLabel(st, w)] : []), ...durPart(w.end - w.start), fmtVol(sessionVolume(w, st), st.unit), ...(w.bw ? [fmtWeight(w.bw, st.unit)] : []), ...(kcal ? [kcal.fromWorkout ? t('≈ {0} kcal', fmtNum(kcal.kcal)) : t('≈ {0} kcal ({1})', fmtNum(kcal.kcal), fmtWeight(kcal.weight, st.unit))] : [])].join(' · ')}</div>
+    <WorkoutWhenRow w={w} onDone={close} onBefore={flushNote} />
+    <div className="muted small" style={{ marginBottom: 12 }}>{[...(workoutGymLabel(st, w) ? [workoutGymLabel(st, w)] : []), fmtVol(sessionVolume(w, st), st.unit), ...(w.bw ? [fmtWeight(w.bw, st.unit)] : []), ...(kcal ? [kcal.fromWorkout ? t('≈ {0} kcal', fmtNum(kcal.kcal)) : t('≈ {0} kcal ({1})', fmtNum(kcal.kcal), fmtWeight(kcal.weight, st.unit))] : [])].join(' · ')}</div>
     {/* Ended by itself (lib/forgotten-workout.js): said so, with Reopen for 24 hours. */}
     <AutoEndedNote w={w} close={close} />
     {/* Circuits, AMRAPs, EMOMs and intervals: the score and the round times (lib/circuit.js). */}

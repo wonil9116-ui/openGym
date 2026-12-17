@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { legacySyncKey, startTimeOf, sameWorkout, retimeWorkout, rebuildPrHistory, moveWorkout, durationMinOf, setWorkoutDuration } from './workout-date.js'
+import { legacySyncKey, startTimeOf, sameWorkout, retimeWorkout, rebuildPrHistory, moveWorkout, durationMinOf, setWorkoutDuration, endTimeOf, spanMinutes, retimeSession } from './workout-date.js'
 import { backfillStart } from './backfill.js'
 
 const set = w => ({ w, r: 5, done: true })
@@ -269,5 +269,53 @@ describe('setWorkoutDuration', () => {
     expect(out[0]).not.toHaveProperty('id')
     expect(legacySyncKey(out[0])).toBe(legacySyncKey(legacy))
     expect(out[0].end).toBe(5000 + 20 * 60000)
+  })
+})
+
+describe('date, start and end in one sheet', () => {
+  it('reads the end the way the start is read', () => {
+    const x = w('a', '2026-01-01', '18:05', 65)
+    expect(startTimeOf(x)).toBe('18:05')
+    expect(endTimeOf(x)).toBe('19:10')
+    // Imported history may have no end: it reads as the start, a session of no length.
+    expect(endTimeOf({ start: x.start })).toBe('18:05')
+  })
+  it('counts the minutes between two clock times, past midnight too', () => {
+    expect(spanMinutes('09:40', '10:45')).toBe(65)
+    expect(spanMinutes('23:30', '00:40')).toBe(70)
+    expect(spanMinutes('10:00', '10:00')).toBe(0)
+    expect(spanMinutes('', '10:00')).toBeNaN()
+    expect(spanMinutes('25:00', '10:00')).toBeNaN()
+  })
+  const list = () => [
+    w('a', '2026-01-01', '18:00', 60, [entry('bench', 80)], ['bench']),
+    w('b', '2026-01-05', '18:00', 60, [entry('bench', 100)], ['bench']),
+  ]
+  it('moves the session and sets its length in one edit', () => {
+    const out = retimeSession(list(), { id: 'b' }, '2025-12-30', '07:15', 95, 5000)
+    expect(out.map(x => x.id)).toEqual(['b', 'a'])
+    const b = out[0]
+    expect([b.d, startTimeOf(b), endTimeOf(b), durationMinOf(b)]).toEqual(['2025-12-30', '07:15', '08:50', 95])
+    expect(b._ts).toBe(5000)
+    // Badges follow the new order, as a move alone would have it.
+    expect(out.map(x => [x.id, x.prs])).toEqual([['b', ['bench']], ['a', []]])
+  })
+  it('changes only the length when the day and start stay', () => {
+    const out = retimeSession(list(), { id: 'a' }, '2026-01-01', '18:00', 45)
+    expect(out.map(x => [x.id, durationMinOf(x)])).toEqual([['a', 45], ['b', 60]])
+    expect(out[0].start).toBe(list()[0].start)
+  })
+  it('gives nothing back when nothing changed or the workout is gone', () => {
+    expect(retimeSession(list(), { id: 'a' }, '2026-01-01', '18:00', 60)).toBe(null)
+    expect(retimeSession(list(), { id: 'zz' }, '2026-01-02', '18:00', 60)).toBe(null)
+  })
+  it('keeps one identity for a record from before ids, through the move and the new length', () => {
+    const old = { ...list()[0] }
+    delete old.id
+    const key = legacySyncKey(old)
+    const out = retimeSession([old], old, '2026-01-02', '06:00', 30)
+    expect(out).toHaveLength(1)
+    expect(out[0].id).toBe(key)
+    expect([out[0].d, startTimeOf(out[0]), durationMinOf(out[0])]).toEqual(['2026-01-02', '06:00', 30])
   })
 })

@@ -10,6 +10,7 @@ import { closeThenNav } from '../lib/nav.js'
 import { REST_MAX, fmtRest } from '../lib/duration.js'
 import { durationSheet } from './DurationWheel.jsx'
 import { Section, Row, Switch, Segmented, Button } from './ui.jsx'
+import { askUnitSwitch } from '../sheets.jsx'
 
 // The settings people touch at the gym, without leaving the workout (v1.3.11, opened from the
 // workout's ⋯ → Workout settings). Every row writes the same S.* field as Settings → Workout and
@@ -56,6 +57,12 @@ export function WorkoutSettings({ close }) {
       </Row>}
     </Section>
     <Section>
+      {/* The profile's unit, with the same convert-or-relabel question as Settings (diet fork). One
+          exercise in another unit is a tap on its weight column's heading instead. */}
+      <Row icon="scale" iconTint="var(--teal)" title={t('Weight unit')} subtitle={t('Switching the unit offers to convert every stored weight.')}>
+        <Segmented className="seg-inline" options={[{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }]}
+          value={S.unit === 'lb' ? 'lb' : 'kg'} onChange={v => askUnitSwitch(v)} />
+      </Row>
       <Row icon="layout" iconTint="var(--blue)" title={t('Layout')}>
         <Segmented className="seg-inline"
           options={[{ value: 'cards', label: t('Cards') }, { value: 'list', label: t('List') }, { value: 'compact', label: t('Compact') }]}

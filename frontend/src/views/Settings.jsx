@@ -75,7 +75,7 @@ import { bugReportUrl, environmentOf } from '../lib/bug-report.js'
 import { forgetCoach } from '../lib/coach-api.js'
 import { coachAvailable } from '../lib/coach.js'
 import { REST_MAX, REST_PAUSE_MIN, REST_PAUSE_MAX, fmtRest, fmtDuration } from '../lib/duration.js'
-import { starterPlanSheet, confirmSheet, importFromApp, importFromHevy, equipmentProfileSheet, plateInventorySheet, dumbbellInventorySheet, barDefaultsSheet, menuSheet } from '../sheets.jsx'
+import { starterPlanSheet, confirmSheet, importFromApp, importFromHevy, equipmentProfileSheet, plateInventorySheet, dumbbellInventorySheet, barDefaultsSheet, menuSheet, askUnitSwitch } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { durationSheet } from '../components/DurationWheel.jsx'
 import { showsConnection, showsLocalLine } from '../components/SyncBanner.jsx'
@@ -214,17 +214,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
   // Two honest choices on a unit switch (issue #22): convert the numbers, or keep them and only
   // change the label — the old behaviour, still right for someone who logged in lb all along
   // under a kg label. Closing the sheet leaves the unit as it was.
-  const switchUnit = v => {
-    if (v === S.unit) return
-    menuSheet({
-      title: t('Convert to {0}?', v),
-      subtitle: t('Every stored weight (logged sets, working weights, routine targets, body weight, bar weights) is in {0}. Convert the numbers, or keep them and only change the label?', S.unit),
-      items: [
-        { icon: 'calculator', label: t('Convert the numbers'), onClick: () => setUnit(v) },
-        { icon: 'pencil', label: t('Keep the numbers, change the label'), onClick: () => setUnit(v, { convert: false }) },
-      ],
-    })
-  }
+  const switchUnit = v => askUnitSwitch(v)   // shared with the workout's settings sheet (sheets.jsx)
 
   // Fixed Week or Rotation. A live queue always wins (scheduleModeOf, lib/rotation.js) — a queue
   // written by a planner switches the app to Rotation on its own — but choosing Rotation with

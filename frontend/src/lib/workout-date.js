@@ -127,3 +127,44 @@ export function setWorkoutDuration(workouts, ref, minutes, now = Date.now()) {
   const edited = stampWorkout({ ...current, end: current.start + min * 60000 }, now)
   return list.map(w => (w === current ? edited : w))
 }
+
+// ---- Date, start and end in one sheet (diet fork) -------------------------------------------
+// The workout detail's date row and the editor's ⋯ menu open one sheet for all three: "when did
+// this happen" is one question, and the editor used to say the date could not change at all.
+
+/** The wall-clock end, the way startTimeOf gives the start ("10:45"). */
+export const endTimeOf = w => startTimeOf({ start: w?.end ?? w?.start })
+
+/**
+ * Minutes from a start to an end clock time ("HH:MM"). An end before the start is the next day,
+ * a session that ran past midnight. The same time is 0, which the sheet refuses; NaN when either
+ * time is not a time.
+ */
+export function spanMinutes(start, end) {
+  const at = v => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || ''))
+    return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : NaN
+  }
+  const a = at(start), b = at(end)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN
+  return b === a ? 0 : b > a ? b - a : b + 1440 - a
+}
+
+/**
+ * The history after a session gets a new date, start and length at once: moved first when its
+ * day or start changed (re-filed in date order, badges rebuilt, moveWorkout), its length set
+ * after (setWorkoutDuration). Returns the new array, or null when nothing changed.
+ */
+export function retimeSession(workouts, ref, iso, time, minutes, now = Date.now()) {
+  let list = Array.isArray(workouts) ? workouts : []
+  const current = list.find(w => sameWorkout(w, ref))
+  if (!current) return null
+  let changed = false
+  if (iso !== current.d || time !== startTimeOf(current)) {
+    const moved = moveWorkout(list, ref, iso, time, now)
+    if (moved) { list = moved; changed = true }
+  }
+  const resized = setWorkoutDuration(list, ref, minutes, now)
+  if (resized) { list = resized; changed = true }
+  return changed ? list : null
+}

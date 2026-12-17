@@ -148,3 +148,22 @@ describe('a weight typed into one set of a pyramid', () => {
     expect(S.active.entries[1].sets.map(s => s.w)).toEqual([62.5, 62.5, 62.5])
   })
 })
+
+describe('switching the unit from the weight column (diet fork)', () => {
+  it('pins the other unit for that exercise only, and a second tap goes back to the profile’s', () => {
+    mount([entry(BENCH, [work(61.235)]), entry(SQUAT, [work(100)])])
+    const sw = () => container.querySelectorAll('[data-unit-switch]')
+    expect(heads()).toEqual(['Weight (kg)', 'Weight (kg)'])
+    expect(sw()[0].getAttribute('aria-label')).toBe('Show in lb')
+    act(() => sw()[0].click())
+    expect(heads()).toEqual(['Weight (lb)', 'Weight (kg)'])
+    expect(weights()).toEqual([['135'], ['100']])
+    // Shown in lb, stored as it was, in the profile's kg.
+    expect(stored()).toBe(61.235)
+    expect(useStore.getState().S.exUnit[BENCH].unit).toBe('lb')
+    expect(sw()[0].getAttribute('aria-label')).toBe('Show in kg')
+    act(() => sw()[0].click())
+    expect(heads()).toEqual(['Weight (kg)', 'Weight (kg)'])
+    expect(useStore.getState().S.exUnit[BENCH].unit).toBe(null)
+  })
+})

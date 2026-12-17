@@ -388,7 +388,7 @@ function workoutTool(x, ctx) {
   const resolved = (built.resolved || []).map(r => r.name || r.id)
   if (x.dry_run) return { logged: false, dry_run: true, resolved, preview: workoutBrief(built.workout, S) }
   const dup = findDuplicate(S, built.workout)
-  if (dup) return { logged: false, duplicate: true, message: '같은 세션이 이미 있어요' }
+  if (dup) return { logged: false, duplicate: true, message: '같은 운동이 이미 기록돼 있어요' }
   let res = null
   ctx.update(s => { res = appendLoggedWorkout(s, built) })
   if (!res || !res.added) return { logged: false, message: '저장되지 않았어요' }
